@@ -44,10 +44,15 @@ T072 마감 라운드(마지막 리뷰 A-2 · B-1 — Z2 · Z3): gen-35 프로�
 실제 Compose 실측은 gen-35 본문) · dockerignore 이름 꼴 다섯의 대소문자 무관 꼴(DOCKERIGNORE_REEXCLUDE_LINES는 기존 키의 값만 바꿨다 ·
 DOCKERIGNORE_MUTATIONS · 탐침 이름 표는 끝에 덧붙였다 · 비밀 후보 꼴 열하나 전부의 대소문자 무관 판정 bare_letters와 그 자기검사) · 이름 꼴
 대문자 감시 파일 JT-HARNESS-NAME.ENV(감시 파일 이름 대조 · 탐침 스크립트 대문자 이름 · 재제외 짝 시험은 본문만).
+
+E12 경합 유지보수(2026-11-27 CI arm64 실측 · tasks.md 밖 — E12 절 끝): pid_alive가 kill과 is_file() 사이 · is_file()과 읽기 사이에 거둬진
+손자를 끝난 것으로 본다(다시 kill → ESRCH · 읽기 ENOENT/ESRCH) — 전역 os · Path 대역의 결정적 시험 · 기존 판정 고정 · 빗나감 가드(가짜 PID 2^31 − 4).
 """
 
 from __future__ import annotations
 
+import dis
+import errno
 import fnmatch
 import json
 import os
@@ -59,6 +64,7 @@ import subprocess
 import sys
 import threading
 import time
+import types
 import xml.etree.ElementTree as ET
 from collections.abc import Callable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -1977,7 +1983,15 @@ def pid_alive(pid: int) -> bool:
     except ProcessLookupError:
         return False
     status = Path(f"/proc/{pid}/status")  # 거두지 않은 좀비(State: Z)는 끝난 것이다 — PID 1이 거두지 않는 환경 대비
-    return not (status.is_file() and "\nState:\tZ" in status.read_text(encoding="utf-8", errors="replace"))
+    # E12 경합 두 창(2026-11-27 CI arm64 실측 — 새 부모가 좀비를 거둔다): ① kill과 is_file() 사이면 status가 없다 — 다시 kill해 ESRCH면 끝남
+    # (/proc 없는 POSIX는 kill을 따른다). ② is_file()과 읽기 사이면 open이 ENOENT를, 끝나 가는 태스크의 read가 ESRCH를 낸다 — 끝남.
+    try:
+        if not status.is_file():
+            os.kill(pid, 0)
+            return True
+        return "\nState:\tZ" not in status.read_text(encoding="utf-8", errors="replace")
+    except (FileNotFoundError, ProcessLookupError):
+        return False
 
 
 def test_run_kills_process_tree_on_timeout(tmp_path: Path) -> None:
@@ -2024,6 +2038,101 @@ def test_pid_alive_reads_tasklist_output_in_utf8_mode() -> None:
     ok, tail, verdicts = result.ok, result.stderr[-1500:], result.stdout.split()
     assert ok, tail
     assert verdicts == ["True", "False"], verdicts
+
+
+# E12 경합(2026-11-27 CI arm64 실측): pid_alive의 POSIX 갈래를 어느 OS에서나 시간에 기대지 않고 돈다 — 그 함수가 보는 전역 os ·
+# Path(· subprocess)만 대역으로 바꾼다(실제 모듈은 그대로). 대역 메서드는 바뀐 전역을 쓰지 않는다. 대역이 빗나가도 해가 없게 가짜 PID는
+# 4의 배수 2^31 − 4다(Windows PID < 2^26 · Linux pid_max ≤ 2^22 밖 — 진짜 os.kill이 불려도 OpenProcess 실패 · ESRCH로 끝난다).
+FAKE_PID = 2**31 - 4
+# pid_alive가 읽는 전역 이름 전부 — 바뀌면(from os import kill · 함수 안 import · 기본값 · 클로저 포함) 대역이 다 덮는지 보고 고친다
+PID_ALIVE_GLOBALS = frozenset({"FileNotFoundError", "Path", "ProcessLookupError", "os", "subprocess"})
+
+
+class _PosixProcStub:
+    """os.kill과 /proc/<pid>/status의 대역 — n번째 kill은 kill_errnos[n](없거나 None이면 성공)을 낸다. 부른 kill · 연 경로 · 읽기를
+    남긴다."""
+
+    def __init__(
+        self, *, exists: bool, text: str = "", read_errno: int | None = None, kill_errnos: tuple[int | None, ...] = ()
+    ) -> None:
+        self.exists, self.text, self.read_errno, self.kill_errnos = exists, text, read_errno, kill_errnos
+        self.kills: list[tuple[int, int]] = []
+        self.opened: list[str] = []
+        self.reads = 0
+
+    def kill(self, pid: int, signal: int) -> None:
+        self.kills.append((pid, signal))
+        code = self.kill_errnos[len(self.kills) - 1] if len(self.kills) <= len(self.kill_errnos) else None
+        if code is not None:  # OSError(errno, …)는 errno의 하위 클래스(ProcessLookupError …)가 된다
+            raise OSError(code, errno.errorcode[code])
+
+    def path(self, raw: str) -> _PosixProcStub:
+        self.opened.append(raw)
+        return self
+
+    def is_file(self) -> bool:
+        return self.exists
+
+    def read_text(self, encoding: str | None = None, errors: str | None = None) -> str:
+        self.reads += 1
+        if self.read_errno is not None:  # ENOENT → FileNotFoundError · ESRCH → ProcessLookupError
+            raise OSError(self.read_errno, errno.errorcode[self.read_errno], self.opened[-1])
+        return self.text
+
+
+def posix_pid_alive(stub: _PosixProcStub) -> bool:
+    # 빗나감 가드: 대역 밖 이름으로 kill이나 경로에 닿을 길이 생겼으면 pid_alive를 부르기 전에 실패한다
+    codes, instructions = [pid_alive.__code__], []
+    while codes:
+        code = codes.pop()
+        codes.extend(const for const in code.co_consts if isinstance(const, types.CodeType))
+        instructions.extend(dis.get_instructions(code))
+    loaded = frozenset(ins.argval for ins in instructions if ins.opname == "LOAD_GLOBAL")
+    imports = [ins.argval for ins in instructions if ins.opname in ("IMPORT_NAME", "IMPORT_FROM")]
+    bindings = (pid_alive.__defaults__, pid_alive.__kwdefaults__, pid_alive.__closure__)
+    assert (loaded, imports, bindings) == (PID_ALIVE_GLOBALS, [], (None, None, None)), "pid_alive가 대역 밖 이름에 닿는다"
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setitem(pid_alive.__globals__, "os", types.SimpleNamespace(name="posix", kill=stub.kill))
+        patch.setitem(pid_alive.__globals__, "Path", stub.path)
+        patch.setitem(pid_alive.__globals__, "subprocess", types.SimpleNamespace())  # POSIX 갈래가 쓰면 AttributeError
+        return pid_alive(FAKE_PID)
+
+
+@pytest.mark.parametrize("code", [errno.ENOENT, errno.ESRCH], ids=["ENOENT", "ESRCH"])
+def test_pid_alive_says_ended_when_proc_status_vanishes_mid_read(code: int) -> None:
+    """(창 ②) is_file()이 참이었는데 읽는 사이에 새 부모가 좀비를 거두면 open이 ENOENT(FileNotFoundError)를, 끝나 가는 태스크의
+    read가 ESRCH(ProcessLookupError)를 낸다 — 둘 다 끝난 것(False)이다(E12 경합 · 2026-11-27 CI arm64 실측 /proc/<pid>/status)."""
+    stub = _PosixProcStub(exists=True, read_errno=code)
+    alive = posix_pid_alive(stub)
+    assert (alive, stub.kills, stub.opened, stub.reads) == (False, [(FAKE_PID, 0)], [f"/proc/{FAKE_PID}/status"], 1)
+
+
+def test_pid_alive_says_ended_when_reaped_between_kill_and_is_file() -> None:
+    """(창 ①) kill이 성공한 뒤 is_file() 전에 거둬지면 status가 없다(3.13 is_file()은 ENOENT를 삼켜 거짓을 낸다) — kill을 다시 해
+    ESRCH면 끝난 것(False)이다. State Z로 루프를 나온 바로 뒤의 마지막 `assert not pid_alive(pid)`가 이 창에서 거짓 실패한다."""
+    stub = _PosixProcStub(exists=False, kill_errnos=(None, errno.ESRCH))
+    alive = posix_pid_alive(stub)
+    expected = (False, [(FAKE_PID, 0), (FAKE_PID, 0)], [f"/proc/{FAKE_PID}/status"], 0)
+    assert (alive, stub.kills, stub.opened, stub.reads) == expected
+
+
+@pytest.mark.parametrize(
+    ("kill_errnos", "exists", "text", "expected"),
+    [
+        pytest.param((), False, "", (True, 1, 0), id="no-proc-follows-kill"),
+        pytest.param((), True, "Name:\tpython3\nUmask:\t0022\nState:\tZ (zombie)\n", (False, 1, 1), id="zombie"),
+        pytest.param((), True, "Name:\tpython3\nUmask:\t0022\nState:\tS (sleeping)\n", (True, 1, 1), id="sleeping"),
+        pytest.param((errno.ESRCH,), True, "", (False, 0, 0), id="kill-ESRCH"),
+    ],
+)
+def test_pid_alive_posix_verdicts_stay_unchanged(
+    kill_errnos: tuple[int | None, ...], exists: bool, text: str, expected: tuple[bool, int, int]
+) -> None:
+    """E12 경합 고침이 기존 판정을 바꾸지 않는다: /proc 없는 POSIX는 os.kill을 따르고(kill이 늘 성공 → 살아 있음) · State Z는 끝남 ·
+    그 밖의 State는 살아 있음 · os.kill의 ESRCH는 끝남(/proc을 보지 않는다). kill 횟수는 단언하지 않는다(창 ① 고침이 다시 kill한다)."""
+    stub = _PosixProcStub(exists=exists, text=text, kill_errnos=kill_errnos)
+    alive = posix_pid_alive(stub)
+    assert (alive, len(stub.opened), stub.reads) == expected
 
 
 # ---------- E13 시간 예산 · 단계 기록 · 대기 상한 ----------

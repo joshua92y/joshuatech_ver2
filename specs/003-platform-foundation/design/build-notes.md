@@ -5849,3 +5849,13 @@ cert-manager는 TXT 조회 **전에** `followCNAMEs`를 돌린다. 그래서 이
   - 설계 정정 노트 6–11(노트 1 허용 짝 문구는 제자리에서 고침).
   - run-all 슬롯 ANSI 제거: 리뷰 C가 저장한 FORCE_COLOR 출력으로 정규식을 먼저 확인했다(원문 불일치 → 제거 뒤 일치 · 남은 ESC 0 · 실패 요약 줄은 계속 불일치).
 - **과정 편차**(기록): 고침 빌더가 변이를 저장소 작업 트리 제자리에서 돌렸다(sha256 복원 · 재확인이 mu-00 사본 대비 잔여 0 확인 · 후속 지시는 사본 강제). 리뷰 A · C가 Bash `cd`를 1회씩 썼다(변경 0).
+
+### CI 간헐 실패 고침 — E12 `pid_alive` 경합(2026-11-27 · tasks.md 밖 · tick 0)
+
+- **발견**: T090 push(`63d9661`) 뒤 PR #2 CI `test` job FAIL(run 45970060574 · ubuntu-24.04-arm · CPython 3.13.18). 템플릿 하네스 `tests/test_check_helpers.py::test_run_kills_process_tree_on_timeout` 하나만 실패했다(948 passed · 1 failed): `pid_alive`가 `status.is_file()` 참 뒤 `read_text()`에서 `FileNotFoundError: '/proc/<pid>/status'`. 그 밖 job PASS · GitGuardian = 기존 오탐 40906786만(새 발견 0).
+- **원인**: E12 손자 좀비를 새 부모(init/subreaper)가 비동기로 거두는 확인-사용 경합이다(T072 `3626d16`부터 있던 간헐 실패 · T090과 무관). 창은 둘이다.
+  - ① `os.kill` 성공과 `is_file()` 사이: 3.13 `is_file()`이 ENOENT를 삼켜 거짓 → 「살아 있음」. 루프 직후 잠들지 않고 부르는 마지막 `assert not pid_alive(pid)`가 거짓 실패할 자리다(빌더 발견).
+  - ② `is_file()`과 읽기 사이: 이번 CI 실패.
+- **고침**(api-builder · 시험 먼저 · 파일 1): 창 ① = `is_file()` 거짓이면 다시 kill(ESRCH → 끝남 · /proc 없는 POSIX는 kill을 따른다) · 창 ② = 읽기의 `FileNotFoundError` · `ProcessLookupError` → 끝남. Windows 갈래는 그대로다. 시험 = 전역 `os` · `Path` 대역 결정적 시험 3 + 기존 판정 고정 4 + 빗나감 가드(pid_alive가 읽는 전역 이름 집합을 바이트코드로 고정 · 가짜 PID 2³¹ − 4 — Windows에서 진짜 kill이 불려도 OpenProcess 오류 87로 끝남을 실측).
+- **검증**: 빨강(원래 코드 2 failed → 창 ②만 고친 코드 1 failed) → 초록 Windows 598/598 · Linux 컨테이너(ubuntu 24.04 `--init` · uv 0.13.7 · CPython 3.13.18 · 저장소 읽기 전용 붙임 · 스크래치 사본) 598/598. 가드 변이 2종(`from os import kill` · 함수 안 import) → 7 failed(pid_alive 진입 전). E12만 따로 20회 → 20/20(반복은 증명이 아니다 — 증명은 결정적 시험). 컨트롤러 재실행: Windows 모듈 598 passed.
+- **운영자**: GitGuardian 40906786 · 38849990을 오탐으로 표시했다(2026-11-27).
