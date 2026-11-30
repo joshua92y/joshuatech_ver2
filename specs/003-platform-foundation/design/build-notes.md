@@ -5859,3 +5859,20 @@ cert-manager는 TXT 조회 **전에** `followCNAMEs`를 돌린다. 그래서 이
 - **고침**(api-builder · 시험 먼저 · 파일 1): 창 ① = `is_file()` 거짓이면 다시 kill(ESRCH → 끝남 · /proc 없는 POSIX는 kill을 따른다) · 창 ② = 읽기의 `FileNotFoundError` · `ProcessLookupError` → 끝남. Windows 갈래는 그대로다. 시험 = 전역 `os` · `Path` 대역 결정적 시험 3 + 기존 판정 고정 4 + 빗나감 가드(pid_alive가 읽는 전역 이름 집합을 바이트코드로 고정 · 가짜 PID 2³¹ − 4 — Windows에서 진짜 kill이 불려도 OpenProcess 오류 87로 끝남을 실측).
 - **검증**: 빨강(원래 코드 2 failed → 창 ②만 고친 코드 1 failed) → 초록 Windows 598/598 · Linux 컨테이너(ubuntu 24.04 `--init` · uv 0.13.7 · CPython 3.13.18 · 저장소 읽기 전용 붙임 · 스크래치 사본) 598/598. 가드 변이 2종(`from os import kill` · 함수 안 import) → 7 failed(pid_alive 진입 전). E12만 따로 20회 → 20/20(반복은 증명이 아니다 — 증명은 결정적 시험). 컨트롤러 재실행: Windows 모듈 598 passed.
 - **운영자**: GitGuardian 40906786 · 38849990을 오탐으로 표시했다(2026-11-27).
+- **push 뒤**(2026-11-30): `63d9661..073a5ca` → PR #2 CI 전부 초록(`test` 포함) · GitGuardian 「26 commits were scanned without uncovering any secrets」(오탐 표시 반영).
+
+### B-13 pnpm 신뢰 설정(2026-11-30 · tasks.md 밖 · tick 0)
+
+- **결정**: T090 리뷰 B-13 → 사용자 결정 2026-11-30 = 둘 다 켬. 근거는 T091 사전 조사 `wf_9874acfd-d4c` 질문 3(`.superpowers/t091/research/brief-20261127.md`)이다.
+- **커밋 셋**(web-builder 실측 · 컨트롤러 커밋): ① `packageManager` `pnpm@10.34.9` ② `blockExoticSubdeps: true` ③ `trustPolicy: no-downgrade`.
+  - 순서 근거: 핀 10.34.5는 토큰 게시라 신뢰 증거가 없다. 그 핀으로 trustPolicy를 켜면 전역 pnpm 12.16.1이 판 전환을 거부한다(실측 「High-risk trust downgrade for "pnpm@10.34.5"」).
+  - pnpm@10.34.9: 2026-10-25 게시(숙성 충족) · trustedPublisher(GitHub Actions) + provenance(slsa v1) · 10.x 최고 판.
+- **실측**(저장소 밖 복사본 · 빈 PM 홈 = 명령 단위 `PNPM_HOME` · 빈 store/cache)
+  - (a) 핀 10.34.5 + 정책 → 전환 거부(예상 — ①로 해소). (b) 핀 10.34.9 + 정책 → 통과. (c) 두 설정 + `install --resolution-only --no-frozen-lockfile --ignore-scripts` → exit 0 · 179개 · trust · exotic · `ERR_PNPM_*` 0 · lockfile diff 0.
+  - 공허하지 않음 대조: exotic 픽스처(루프백 tarball 전이 의존) → `ERR_PNPM_EXOTIC_SUBDEP` · 강등 픽스처(`pnpm@10.34.5`를 일반 의존) → `ERR_PNPM_TRUST_DOWNGRADE` · `trustPolicyExclude`는 정확 판만 통과.
+- **한계**(기록): 두 검사는 새 해석에만 돈다.
+  - frozen 설치(CI)는 lockfile에 이미 든 판을 그대로 설치한다. store에 이미 있는 패키지는 resolution-only에서도 검사를 건너뛴다.
+  - `blockExoticSubdeps`는 거부하기 전에 tarball을 한 번 받는다.
+  - pnpm 12는 오류 코드를 찍지 않는다. 핀을 거부해도 `pnpm --version`은 exit 0이라 판 문자열을 비교해야 한다.
+- **검증**(컨트롤러 재실행): `pnpm --version` 10.34.9 · frozen 설치 exit 0 · lockfile 변경 0 · content 398 · events 267.
+- **후속 후보**: 두 설정이 지워지는 것을 잡는 회귀 가드는 아직 없다. GHSA-w8f5(브리프 [29])는 npm 권고 일괄 조회에서 0건이라 단정하지 않는다.
