@@ -5876,3 +5876,10 @@ cert-manager는 TXT 조회 **전에** `followCNAMEs`를 돌린다. 그래서 이
   - pnpm 12는 오류 코드를 찍지 않는다. 핀을 거부해도 `pnpm --version`은 exit 0이라 판 문자열을 비교해야 한다.
 - **검증**(컨트롤러 재실행): `pnpm --version` 10.34.9 · frozen 설치 exit 0 · lockfile 변경 0 · content 398 · events 267.
 - **후속 후보**: 두 설정이 지워지는 것을 잡는 회귀 가드는 아직 없다. GHSA-w8f5(브리프 [29])는 npm 권고 일괄 조회에서 0건이라 단정하지 않는다.
+
+### T086-a 노트 공개(2026-11-30 · tick 0)
+
+- **결정**: 사용자 「한 곳만 고치고 공개」. 자동 점검(gitleaks dir 0 · IP · 이메일 · 로컬 경로 · 내부 호스트 · 토큰 꼴 0) 뒤 판단할 곳이 1건 나왔다 — 노트 001 「선택과 대안」 표의 이전 저장소 이름. 같은 이름이 spec · ADR 0001 · 계약 문서에도 있어서 노트만 고쳐도 노출은 줄지 않는다는 점을 함께 알렸다.
+- **처리**: 001:35 → 「이전 저장소의 자체 컨벤션(Planner/Builder/Tester/Reviewer) 상속」 · 001 · 002 `draft: false` · `updatedDate`는 그대로(표 한 칸 문구라 내용 갱신이 아니다).
+- **시험 영향 0**: ld-1은 `includeDrafts: true`로 title · pubDate · change · tags · readingTime · h2만 단언하고, lx-15는 draft 값과 무관하게 설계됐다. content 398 passed.
+- T087 h-2 · h-5의 조건(T090 + T091 + T086-a) 가운데 T086-a가 채워졌다. T091이 노트를 그리면 초록이 된다.
