@@ -5883,3 +5883,30 @@ cert-manager는 TXT 조회 **전에** `followCNAMEs`를 돌린다. 그래서 이
 - **처리**: 001:35 → 「이전 저장소의 자체 컨벤션(Planner/Builder/Tester/Reviewer) 상속」 · 001 · 002 `draft: false` · `updatedDate`는 그대로(표 한 칸 문구라 내용 갱신이 아니다).
 - **시험 영향 0**: ld-1은 `includeDrafts: true`로 title · pubDate · change · tags · readingTime · h2만 단언하고, lx-15는 draft 값과 무관하게 설계됐다. content 398 passed.
 - T087 h-2 · h-5의 조건(T090 + T091 + T086-a) 가운데 T086-a가 채워졌다. T091이 노트를 그리면 초록이 된다.
+
+## T091 (2026-11-27 조사 · 11-30 설계 확정 — US5 구현 · `apps/web` 스캐폴드(Next.js 16.4.6 + OpenNext lean · 콘텐츠 생성 단계) → T089 image-loader 6 · T087 로컬 7 PASS · 세션 모델 Opus 5.5)
+
+- **설계 정본** = `design/t091-design.md`(r2 본문 + 확정 보정 — 부록 C). 컨트롤러 결정 기록 = `.superpowers/t091/decisions-controller.md`(gitignore) · 조사 · 비판 · 검증 = `.superpowers/t091/{research,design,reviews}/` · 증거 = `.superpowers/t091/evidence/`.
+- **경과**(워크플로)
+  - 사전 조사 `wf_9874acfd-d4c`(11-27 — 조사 3 → 반박 검증 3 → 종합 1 · refuted 0) → 브리프 `.superpowers/t091/research/brief-20261127.md`.
+  - 사용자 결정 넷(11-30) → 커밋 `8abb03c` · `95b8e97` · `6e45e3e`(B-13 — 위 절) · `f988fa8`(T086-a) → push · PR #2 CI 초록.
+  - 설계 `wf_3bca2a8b-852`: 조사 3(R1 계약 · 시험 정본 / R2 스택 통합 · 의존 사전 해석 / R3 생성 · 경계 · 형 검사 · UI) → 초안 r0 → 비판 A(revise — HIGH 2 · MEDIUM 6) · 비판 B(조건부 승인 — HIGH 1 · MEDIUM 7). 비판 45건은 컨트롤러가 전부 받았다.
+  - 사전 해석(저장소 밖 사본 · `--lockfile-only` · 빈 store/cache — 코드 실행 0): 기대 lock sha256 `60712f9b…`(+3727 / −9 — 삭제 9줄은 vitest peer 접미뿐 · events importer 줄도 바뀐다) · 새 패키지 382 · 강등 · exotic · 숙성 미달 0 · 설치 스크립트 이름 집합 = {`esbuild@0.28.2` · `workerd@1.20261123.1`}(postinstall — `--ignore-scripts`로 막아도 바이너리 실행 확인). 비판 B가 바이트 동일로 재현했다.
+  - r1 → 검증(`wf_c985878f-c63` — A revise · MEDIUM 1 = ADR prefetch 가드의 잴 자리 / B approve) → r2 → 재검증(A · B 둘 다 approve · HIGH 0 · MEDIUM 0 · LOW 2 · NIT 9) → 컨트롤러 확정 보정 11건(`wf_7c6a1484-c5a` — 작성 1 · 대조 검증 1 · r3 없음).
+- **사용자 결정(2026-11-30)**
+  - 질문 1 = (A) 판 고정: Next 16.4.6 · @opennextjs/cloudflare 1.20.19 · wrangler = 설치 시각에 숙성 3일을 채운 최신 4.x → 새 ADR 0011이 0004의 판 고정 · prefetch 핀 규칙을 대체한다. 질문 2 = (가) 2.5 MiB gzip = 자체 성능 예산(T088 · spec 변경 0). 질문 3 = B-13 둘 다 켬. T086-a 공개.
+  - U-1 = (A) 권고 세트 설치 — ⓪은 설계 확정 직후. 재생성 lock이 승인본과 숙성 창 밖으로 다르거나 새 이름 · 강등 · exotic · 새 설치 스크립트 이름이 나오면 멈추고 다시 여쭌다(U-4).
+  - U-3 = (a) Workers Logs `observability.redact_query_string: true` — 효과 확인 = T093 VD-T091-16. 효과가 없으면 `observability.logs.invocation_logs: false`로 바꾸고 알린다.
+  - U-2 = (가) ADR 0011이 0004 lean 줄 두 문구의 읽는 법도 적는다 — `images.unoptimized` → 커스텀 로더 · 「BFF만」 → `/` 로케일 302 Route Handler는 의도된 예외(상태 · 쿠키 · 상류 호출 0).
+- **컨트롤러 결정**(마감 보고에서 한 줄씩 알림): 설계 §0-3 C-1–C-24 · 〔91-n〕. 주요한 것은 다음과 같다.
+  - C-1 TypeScript 5.9.3 · C-2 `tsconfig.build.json`(시험 제외 — 시험 형 검사 관문은 T092)
+  - C-3 packages/content 조건부 exports(`react-server` · `browser` · `worker` · `workerd` · `edge-light` → 던지는 `node-only.js`)
+  - C-4 원천 가드(문자열 · 템플릿 · 정규식 리터럴을 아는 주석 제거) · C-5 생성 단계(표식 `_content-gen.json` · 소유 판정 · 재귀 삭제 0 · 모드 가드)
+  - C-13 Nav `next/link` `prefetch={false}`(h-9 공허 방지는 탐침 사본)
+  - C-17 OpenNext 경로 = 컨트롤러 Linux 컨테이너 필수 측정(빌더는 OpenNext · wrangler 실행 0)
+  - C-23 외부 전송 끔 env(TE 다섯) · C-24 `.env*` 전제(OpenNext가 `.env*` 값을 Worker 번들에 싣는다)
+- **조건부 질문**(생길 때만): U-4 ⓪ 신뢰 · exotic · 새 이름 · U-5 프리페치 폴백 소진 · U-6 T092 시험 형 검사 · U-7 TS 5.9.3 Next 형 검사 실패 · U-8 T087 계수기 헤더 값 · 상한.
+- **빌드 조각**(설계 D14 · D17)
+  - 커밋 ① 설계 → ⓪ 기반(컨트롤러 — 커밋 ②) → ADR 0011(madr 시험 먼저 빨강 — 커밋 ③) → 계약 선적용(작업 트리만)
+  - ①–⑤ web-builder opus(조각마다 빨강 → 초록) → ⑥ 통합(빌더 Windows `next start` + 컨트롤러 Linux 컨테이너 OpenNext · 탐침 · 요청 기록기) → ⑦ 변이(사본) → ⑧ 문서 · 미러 · 슬롯
+  - 리뷰 3렌즈 → 컨트롤러 빨강 · 초록 관찰 → 커밋 ④ · tick 90/119.
