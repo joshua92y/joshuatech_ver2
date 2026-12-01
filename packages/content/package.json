@@ -5,7 +5,14 @@
   "description": "Content loader and schemas - Node only: the content generation step and its tests (T090)",
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": {
+      "react-server": "./src/node-only.js",
+      "browser": "./src/node-only.js",
+      "worker": "./src/node-only.js",
+      "workerd": "./src/node-only.js",
+      "edge-light": "./src/node-only.js",
+      "default": "./src/index.ts"
+    }
   },
   "scripts": {
     "build": "echo @jt/content: no build step, Node runs src via type stripping",

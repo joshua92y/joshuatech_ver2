@@ -251,7 +251,7 @@ frontmatter(`rules/content.md` 계약, zod로 코드화):
 
 ## 12. ADR — 소유 `docs/decisions/` (전역)
 
-- 파일 `NNNN-<kebab>.md`, frontmatter `status`(proposed · accepted · superseded by NNNN) · `date` · `decision-makers`. 절: Context and Problem Statement / Considered Options / Decision Outcome / Consequences. 번호 재사용 금지. SP-1은 0002–0010, 전부 `accepted`(근거 = 이 spec).
+- 파일 `NNNN-<kebab>.md`, frontmatter `status`(proposed · accepted · superseded by NNNN) · `date` · `decision-makers`. 절: Context and Problem Statement / Considered Options / Decision Outcome / Consequences. 번호 재사용 금지. SP-1은 0002–0011, 전부 `accepted`(근거 = 이 spec · 0011은 T091 판 고정 — 사용자 결정 2026-11-30 · T091 보정 2026-12-01).
 
 ## 13. RamReport — 소유 `specs/003-platform-foundation/report.md`
 

@@ -10,6 +10,7 @@
 // 특수 글자는 소스에 날 글자 · 역슬래시-u 이스케이프로 두지 않는다 — 코드 단위 비교로 판정한다(D15).
 
 import rehypeShiki from '@shikijs/rehype';
+import type { RehypeShikiOptions } from '@shikijs/rehype';
 import { toHtml } from 'hast-util-to-html';
 import { toString as hastToString } from 'hast-util-to-string';
 import rehypeSlug from 'rehype-slug';
@@ -481,7 +482,8 @@ const SHIKI = unified()
   .use(rehypeShiki, {
     themes: { light: 'github-light', dark: 'github-dark' },
     defaultColor: false,
-    langs: [...CODE_LANGS],
+    // 형 표기만(T091 C-3 ② — TS2345): CODE_LANGS는 readonly string[]이라 Shiki 내장 언어 이름 합집합인 langs 형으로 단언한다(동작 0 · 값은 mx-6이 고정)
+    langs: [...CODE_LANGS] as NonNullable<RehypeShikiOptions['langs']>,
     defaultLanguage: 'text',
     fallbackLanguage: 'text',
   })

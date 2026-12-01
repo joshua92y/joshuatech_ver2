@@ -110,6 +110,20 @@ else {
     Check 'content' ($c -eq 0 -and $plain -match '(?m)^\s*Tests\s+(\d+) passed \(\1\)\s*$') "exit=$c; see content vitest output above"
 }
 
+# 1b2a8. web-scaffold (T091) — pnpm --filter @jt/web --fail-if-no-match exec vitest run --dir tests: apps/web T091 자기 시험(설정 · / 라우트 · 사전 · 토큰 ·
+#        렌더 · 산출 모드 가드 · 생성 단계 · 경계 가드 — 네트워크 0). gateway.test.ts(T092까지 빨강) · bundle-budget.test.mjs(T093까지 빨강)는 돌지 않는다 —
+#        T092 · T093이 범위를 넓힌다. apps/web/node_modules/next가 없으면 SKIP(T091 의존 설치 전). pnpm이 PATH에 없으면 FAIL 줄. 그 밖에는 exit 0 이면서
+#        ANSI를 지운 요약 줄 'Tests  N passed (N)'(실패 · 건너뜀 0)이 있어야 PASS(1b2a7과 같은 규율).
+if (-not (Test-Path 'apps/web/node_modules/next')) { Write-Host 'SKIP web-scaffold -- allowed (apps/web T091 dependencies not installed)' }
+elseif (-not (Get-Command pnpm -ErrorAction SilentlyContinue)) { Check 'web-scaffold' $false 'pnpm not found on PATH' }
+else {
+    $o = pnpm --filter @jt/web --fail-if-no-match exec vitest run --dir tests 2>&1 | Out-String
+    $c = $LASTEXITCODE
+    Write-Host ($o.TrimEnd())
+    $plain = $o -replace '\x1b\[[0-?]*[ -/]*[@-~]', ''
+    Check 'web-scaffold' ($c -eq 0 -and $plain -match '(?m)^\s*Tests\s+(\d+) passed \(\1\)\s*$') "exit=$c; see web scaffold vitest output above"
+}
+
 # 1b2b. backup-verify (T048) — tests/scripts/backup-verify.tests.ps1: scripts/backup-verify.ps1 하네스(진짜 age · age-keygen · tar · vault ·
 #       파이썬 sqlite3 + 가짜 oci 심 · 실행마다 임시 픽스처 · 실제 OCI · 클러스터 · 개인키 접근 없음 · 약 3분). 하네스가 설정됐을 때 요약 줄에 접미를 붙이는 환경 변수가 하나 더 있다(BACKUP_VERIFY_SCRIPT).
 #       도구가 없으면 하네스가 첫 줄 'SKIP backup-verify tests -- ' + exit 0으로 끝난다 — 그때만 SKIP 허용(1b3과 같은 규율).
@@ -197,7 +211,7 @@ else { Check 'platform' ($c -eq 0 -and $o -match '(?m)^test files: \d+ passed, 0
 
 # 1e. adr-madr (T004 자리, 본체 T016·T017) — tests/decisions/madr.tests.ps1 + tests/memory/memory-docs.tests.ps1.
 #     각 테스트 파일은 자기 대상 문서가 "전부" 없을 때만 첫 줄 'SKIP <name> tests -- ' + exit 0으로 끝난다
-#     (madr: docs/decisions/00{02..10}-*.md 0/9, T018–T026 전; memory-docs: memory 2 파일 모두 부재, T027–T028 전).
+#     (madr: docs/decisions/00{02..11}-*.md 0/10, T018–T026 전; memory-docs: memory 2 파일 모두 부재, T027–T028 전).
 #     부분 존재 = 전체 단언(fail closed). 실행된 파일이 모두 그 SKIP이면 슬롯도 SKIP(FAIL 아님); 아니면 Check로 판정.
 $adrTests = @(@('tests/decisions/madr.tests.ps1', 'tests/memory/memory-docs.tests.ps1') | Where-Object { Test-Path -LiteralPath (Join-Path $repo $_) })
 if ($adrTests.Count -eq 0) {

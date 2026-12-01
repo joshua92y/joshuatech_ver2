@@ -1,0 +1,41 @@
+// apps/web/wrangler.jsonc — T091 · prod Worker + env preview(ADR 0004 · ADR 0011 · contracts/bff-api.md §Worker · 환경 · §Cloudflare 존 설정).
+// 바인딩은 ASSETS 하나뿐이다(KV · R2 · D1 · DO · IMAGES · services 0). 커스텀 도메인은 OpenTofu(infra/cloudflare/workers.tf)가 소유한다 — routes 없음.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "joshuatech-web",
+  "main": ".open-next/worker.js",
+  // 날짜는 의도적으로만 올린다(ADR 0011). 2026-08-04부터 nodejs_compat이 기본으로 켜지지만 문면대로 남긴다(중복 · 무해).
+  "compatibility_date": "2026-08-04",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "workers_dev": false,
+  "preview_urls": false,
+  "assets": {
+    "directory": ".open-next/assets",
+    "binding": "ASSETS",
+    // Worker가 반드시 먼저 볼 경로만 — 페이지 경로(/ko · /en · /ja 등)는 넣지 않는다(자산으로 서빙될 수 있는 요청이 Worker 호출로 계상된다).
+    "run_worker_first": ["/api/*"],
+    // run_worker_first가 있으면 @opennextjs/cloudflare 1.20.16+가 요구한다(Next는 public 파일을 정확한 경로에서만 서빙한다).
+    "html_handling": "none"
+  },
+  // Workers Caching은 꺼 둔다 — 켜면 정적 자산 요청까지 Worker 요청으로 과금된다. 기본값(꺼짐)을 명시해 둔다(env.preview로 상속).
+  "cache": { "enabled": false },
+  // Workers Logs. redact_query_string: 호출 로그 · 추적의 요청 URL에서 쿼리(callback code · state)를 지운다(env.preview로 상속).
+  // 효과 확인 = T093 VD-T091-16 — 효과가 없으면 observability.logs.invocation_logs: false로 바꾼다(contracts/bff-api.md 「로그 · 마스킹」).
+  "observability": { "enabled": true, "head_sampling_rate": 1, "redact_query_string": true },
+  "vars": {
+    "IDENTITY_M2M_URL": "https://identity-m2m-prod.joshuatech.dev",
+    "AUTHENTIK_ISSUER": "https://auth.joshuatech.dev/application/o/web-bff/"
+  },
+  "env": {
+    "preview": {
+      "name": "joshuatech-web-preview",
+      "workers_dev": false,
+      "preview_urls": false,
+      // vars는 상속되지 않는다 — env마다 다시 적는다. prod와 preview는 상류를 공유하지 않는다(web.md).
+      "vars": {
+        "IDENTITY_M2M_URL": "https://identity-m2m-dev.joshuatech.dev",
+        "AUTHENTIK_ISSUER": "https://auth.joshuatech.dev/application/o/web-bff-dev/"
+      }
+    }
+  }
+}

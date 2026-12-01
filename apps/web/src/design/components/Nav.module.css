@@ -1,0 +1,22 @@
+/*
+ * apps/web/src/design/components/Nav.module.css — T091(D11 · D12): 로케일 전환. 값은 컴포넌트 토큰(--jt-comp-nav-*)만 쓴다
+ * (날 색 · 크기 리터럴 0 — .claude/rules/web.md 「Design tokens」 · 단위 없는 0과 키워드는 허용). 시험: tests/tokens.test.ts tk-4–tk-6.
+ */
+.list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--jt-comp-nav-gap);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.link {
+  color: var(--jt-comp-nav-link-text);
+}
+
+.link[aria-current='page'] {
+  color: var(--jt-comp-nav-current-text);
+  font-weight: var(--jt-comp-nav-current-weight);
+  text-decoration: none;
+}

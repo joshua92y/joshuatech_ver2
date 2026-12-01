@@ -4,6 +4,10 @@
   "private": true,
   "description": "Next.js web app (US5) — App Router + OpenNext lean on Cloudflare Workers; T091 scaffold, BFF routes in T092",
   "scripts": {
+    "build": "node scripts/gen-content.mts --mode production && next build",
+    "dev": "node scripts/gen-content.mts --mode development && next dev",
+    "start": "next start",
+    "typecheck": "node scripts/gen-content.mts --mode production && next typegen && tsc --noEmit -p tsconfig.build.json",
     "test": "vitest run"
   },
   "dependencies": {

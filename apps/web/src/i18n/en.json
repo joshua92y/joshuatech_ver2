@@ -1,0 +1,27 @@
+{
+  "site": {
+    "title": "JoshuaTech",
+    "description": "A developer portfolio built by learning in public."
+  },
+  "nav": {
+    "label": "Language",
+    "locale": {
+      "ko": "한국어",
+      "en": "English",
+      "ja": "日本語"
+    }
+  },
+  "project": {
+    "heading": "About the project",
+    "body": "JoshuaTech v2 is a developer portfolio platform run with SaaS-grade discipline. Its design and learning are published as notes."
+  },
+  "notes": {
+    "heading": "Study notes",
+    "empty": "No notes have been published yet.",
+    "readingTime": "{minutes} min read",
+    "translationMissing": "No translation"
+  },
+  "footer": {
+    "text": "JoshuaTech — learning in public."
+  }
+}

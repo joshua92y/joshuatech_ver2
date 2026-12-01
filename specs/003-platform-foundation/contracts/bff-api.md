@@ -1,6 +1,6 @@
 # Contract: BFF (apps/web Route Handlers)
 
-Workers에서 실행되는 유일한 서버 코드. 브라우저는 BFF만 호출하고, BFF가 Authentik 토큰 교환과 pod 호출을 맡는다(청사진의 "게이트웨이"). 모든 응답은 `x-request-id`(BFF 생성 — pod 수락 꼴 `^[A-Za-z0-9._:-]{1,128}$` 안의 값(예: `crypto.randomUUID()`) · 꼴 밖이면 pod가 새 값으로 바꿔 BFF ↔ pod 로그 상관이 끊긴다 · T071 r2, `traceparent`와 함께 하류 전파)를 갖고, 오류는 RFC 9457 `application/problem+json`이다.
+Workers에서 실행되는 유일한 서버 코드다 — 예외는 `/` 로케일 302 Route Handler(FR-027) 하나로, BFF 밖 유일한 서버 경로이며 상태 · 쿠키 · 상류 호출이 0이다(T091 보정 2026-12-01). 브라우저는 BFF만 호출하고, BFF가 Authentik 토큰 교환과 pod 호출을 맡는다(청사진의 "게이트웨이"). 모든 응답은 `x-request-id`(BFF 생성 — pod 수락 꼴 `^[A-Za-z0-9._:-]{1,128}$` 안의 값(예: `crypto.randomUUID()`) · 꼴 밖이면 pod가 새 값으로 바꿔 BFF ↔ pod 로그 상관이 끊긴다 · T071 r2, `traceparent`와 함께 하류 전파)를 갖고, 오류는 RFC 9457 `application/problem+json`이다.
 
 ## Worker · 환경
 
@@ -94,10 +94,10 @@ access 토큰은 쿠키에 넣지 않는다. BFF isolate 메모리 캐시 `Map<s
 - **`run_worker_first`**: `wrangler.jsonc`의 `assets.run_worker_first`에는 `/api/*`처럼 Worker가 반드시 먼저 봐야 하는 경로만 넣는다. **`/ko`·`/en`·`/ja` 같은 페이지 경로는 넣지 않는다** — 넣으면 정적 자산으로 서빙될 수 있는 요청까지 Worker 호출로 계상된다.
 - **Workers Caching(`[cache]`) 비활성 유지**: 활성화하면 자산 요청까지 과금 대상이 된다. 기본값(비활성)을 명시적으로 유지한다.
 - **Free 한도 초과 시(VD-8, 관찰만)**: 기본 가정은 "Worker를 거치는 요청이 429/1027을 받는다"이고, 자산 요청(`.open-next/assets`)은 무제한이라 영향이 없다. 의도적으로 초과시키지 않으며, 실제로 발생하면 그때의 fail 모드를 `report.md`에 기록한다. 감시는 Cloudflare Notifications "Workers usage" + 주간 GraphQL 검사(T097·T101). 완화책은 VD-2 실측 결과에 따른다.
-- **페이지(`app/[lang]`)와 `/` 응답에 `Set-Cookie`를 넣지 않는다**(위생 규칙). 언어 · 테마 선택은 URL 경로와 `prefers-color-scheme`으로 표현한다.
+- **페이지(`app/[lang]`)와 `/` 응답에 `Set-Cookie`를 넣지 않는다**(위생 규칙). 언어 · 테마 선택은 URL 경로와 `prefers-color-scheme`으로 표현한다. `/`는 Route Handler(FR-027)가 302 · 상대 `Location: /<lang>` · `Cache-Control: no-store`로 답하고 `Vary`에 `accept-language`가 든다(T091 보정 2026-12-01).
 - BFF 라우트는 이 계약이 정한 쿠키(`__Host-jt_session` · `__Host-jt_csrf` · `__Host-jt_pkce`)를 정한 자리에서만 설정 · 삭제한다: `/api/auth/*` · 내부 refresh가 회전한 프록시 응답의 새 두 쿠키 · 폐기 확인 inactive · 무효 쿠키의 삭제(`/api/session` · `/api/proxy/*`).
 - T087이 `/ko` · `/en` · `/ja` · `/` 응답에 `Set-Cookie`가 없음을 단언한다(T089 보정 2026-11-24 — 이전 문구 「쿠키는 `/api/auth/*`에서만 설정한다」).
-- **이미지 로더**(`apps/web/src/lib/image-loader.ts` — FR-030 · T091 · T089 보정 2026-11-24): `https://cdn.joshuatech.dev/<path>` → `https://cdn.joshuatech.dev/cdn-cgi/image/width=<w>,quality=<q ?? 75>,format=auto,onerror=redirect/<path>`(Cloudflare 이미지 변환 — 변환이 실패하면 원본으로 리디렉션) · 루트 상대 경로는 그대로 · 그 밖의 호스트는 오류. `fallbackSrc(변환 URL)` = 원본 URL · 변환 URL이 아니면 `null`.
+- **이미지 로더**(`apps/web/src/lib/image-loader.ts` — FR-030 · T091 · T089 보정 2026-11-24): `https://cdn.joshuatech.dev/<path>` → `https://cdn.joshuatech.dev/cdn-cgi/image/width=<w>,quality=<q ?? 75>,format=auto,onerror=redirect/<path>`(Cloudflare 이미지 변환 — 변환이 실패하면 원본으로 리디렉션) · 루트 상대 경로는 그대로 · 그 밖의 호스트는 오류. `fallbackSrc(변환 URL)` = 원본 URL · 변환 URL이 아니면 `null`. cdn 원본 URL에 질의(`?`)나 조각(`#`)이 있으면 오류다 — 경로만 옮기면 다른 자원을 가리킨다. cdn 원본은 문자열이 정확히 `https://cdn.joshuatech.dev/`로 시작해야 한다(대문자 · 포트 · 사용자 정보 표기 · `blob:` 같은 다른 스킴은 오류). 루트 상대 경로는 `//`로 시작하지 않고 `\` · 공백 · 제어 문자(C0 · DEL)가 없으며 WHATWG URL로 풀어도 같은 origin이고 풀어 낸 경로가 `//`로 시작하지 않을 때만 그대로 둔다 — 브라우저가 다른 호스트로 푸는 꼴(`/\host` · 탭이 낀 `/<탭>/host`)과 점 세그먼트가 `//`를 남기는 꼴(`/..//host`)은 오류다. cdn 원본도 `https://cdn.joshuatech.dev` 뒤의 경로가 같은 규칙을 따를 때만 변환한다 — `https://cdn.joshuatech.dev//host` · `…/<탭>/host` · `…/\host` · `…/..//host` 꼴은 변환 URL의 원본 세그먼트를 `//`로 시작하게 하므로 오류다. 변환 URL의 원본 세그먼트는 WHATWG URL이 푼 경로라 `fallbackSrc` 왕복이 원문 문자열과 같은 것은 정규형 경로일 때뿐이다(점 세그먼트 · 퍼센트 인코딩되는 글자는 같은 URL · 다른 문자열). 풀어 낸 경로가 Cloudflare 예약 경로 `/cdn-cgi/`로 시작하면(대소문자 무관 — 중첩 변환 · 엣지 기능) 루트 상대 · cdn 원본 모두 오류이고, cdn 원본은 풀어 낸 경로의 첫 세그먼트에 `:`가 있어도(`…dev/https://host/…` — 변환이 절대 URL 원본으로 읽는 꼴) 오류다. 이 경로 판정은 이미지 전용이다 — 위 「같은 origin 경로」 정의(`return_to` · `Location` — 퍼센트 디코딩 · 2,048자 상한)와 다르다(T091 보정 2026-12-01).
 
 ### VD-2 (검증 후 결정) — 존 Cache Rule이 Worker 응답을 edge에서 서빙하는가
 
@@ -124,7 +124,7 @@ access 토큰은 쿠키에 넣지 않는다. BFF isolate 메모리 캐시 `Map<s
 
 ## 로그 · 마스킹
 
-- wrangler.jsonc `observability: { enabled: true, head_sampling_rate: 1 }`(Workers Logs, Free 200k 이벤트/일).
+- wrangler.jsonc `observability: { enabled: true, head_sampling_rate: 1, redact_query_string: true }`(Workers Logs, Free 200k 이벤트/일). `redact_query_string`은 Workers Logs 호출 로그 · 추적의 요청 URL에서 쿼리 문자열(callback `code` · `state`)을 지우도록 설정한다(효과 확인 = T093 VD-T091-16 — 효과가 없으면 `observability.logs.invocation_logs: false`로 바꾼다 · T091 보정 2026-12-01).
 - 로그는 `console.log(JSON.stringify(...))` 한 줄: `ts`, `level`, `request_id`, `route`, `status`, `upstream`, `upstream_ms`, `exchange_result`(캐시 적중 / 교환 성공 / 거부 / 오류), `trace_id`. 교환 실패율은 이 로그 기반 지표. 요청마다 정확히 한 줄이고 키는 정확히 이 9개다(T089 보정 2026-11-24): `level` = 상태 ≥ 500이면 `error` · 4xx면 `warn` · 그 밖 `info` · `route` = 라우트 템플릿 7개 가운데 하나 · `upstream` = 그 요청의 마지막 상류 호출 종류(`IDENTITY_M2M_URL` 호출 = `identity-admin` · Authentik 호출 = `authentik` · 상류 호출이 없으면 `null`) · `upstream_ms` = 그 호출의 정수 ms(상류 호출이 없으면 `null`) · `exchange_result` ∈ {`cache_hit`, `exchanged`, `denied`, `error`, `null`} — 교환 캐시를 쓰지도 교환을 시도하지도 않은 요청은 `null`이고, 교환이 성공했으면 그 뒤의 호출(pod · `/sessions/revoke` 등)이 실패해도 `exchanged`다. 원문 `sub`와 `x-end-session-url` 값은 싣지 않는다. gateway는 주입된 로그 함수 하나로만 그 줄을 내고, 그 밖의 `console.*` 호출은 0이다.
 - **마스킹(금지 값)**: `Authorization`, `Cookie`(`__Host-jt_session` · `__Host-jt_csrf` · `__Host-jt_pkce` · 접두 없는 옛 이름 포함 — T089 보정 2026-11-24), `CF-Access-*`(`CF-Access-Client-Id`·`CF-Access-Client-Secret`·`Cf-Access-Jwt-Assertion`) 헤더 값과 `code`·`state` 쿼리 값은 로그·오류 `detail`·Sentry 이벤트 어디에도 남기지 않는다. 응답 쪽 자격도 같다 — 모든 응답의 `Set-Cookie` 값(BFF 자신의 세 쿠키와 상류의 것 모두) · `CF_Authorization` 값 · 상류 응답 헤더는 로그 · 오류 `detail` · Sentry 어디에도 싣지 않는다(T089 로그 단언에 더한다 · T070 r6 마감). URL을 남길 때는 쿼리스트링을 제거한다. `sub`는 해시로만.
 - 클라이언트 Sentry(`@sentry/nextjs` 브라우저 측만): replay `maskAllText: true`, `tracesSampleRate 0.1`. 서버 SDK 없음.
