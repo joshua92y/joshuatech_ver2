@@ -29,7 +29,9 @@
       "PowerShell(docker system prune*)",
       "PowerShell(docker * prune*)",
       "Bash(vault *)",
-      "PowerShell(vault *)"
+      "PowerShell(vault *)",
+      "Read(**/.dev.vars*)",
+      "Read(**/.env*)"
     ]
   },
   "hooks": {

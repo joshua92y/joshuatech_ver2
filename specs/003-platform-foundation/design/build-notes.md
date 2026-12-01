@@ -5992,3 +5992,27 @@ cert-manager는 TXT 조회 **전에** `followCNAMEs`를 돌린다. 그래서 이
 - **합격선 9 run-all**(컨트롤러 · KUBECONFIG 없음 · 12:32:55–13:30:29 KST · 58분): `pwsh -NoProfile -File tests/run-all.ps1` → `1 FAILED` · exit 1. 슬롯 35 중 34 PASS(새 슬롯 `web-scaffold` 포함) · FAIL = `platform` ← `infra tests`(`35 passed, 27 failed` — `tofu plan`이 변수 `budget_alert_email` 값 없음으로 멈춘다 · 운영자 OCI 자격이 필요한 검사 · T090 마감 run-all과 같은 기준선). `PASS web-scaffold`(`Tests  71 passed (71)`) · `PASS content` · `PASS adr-madr`(0011 포함) · `PASS e2e-selftest` · `PASS agent-layer` · `PASS codex-parity` · `PASS specs-index-fresh`(재생성 변경 0) · run-all이 만든 작업 트리 변경 0.
 - **tick**(2026-12-01): 합격선 1–11 충족 · 리뷰 A · B · C approve_with_fixes(HIGH 0)와 고침 반영 · 변이 보고 · VD 결과 · 〔91-n〕 기록 · 새 편차(K-1–K-15 · 정정 노트 1–20)는 사용자 결정 (A) 「받아들이고 run-all 뒤 tick · 커밋」(2026-12-01 · D17 tick 조건) → `tasks.md` **T091 `[X]` → 90/119**. **T091 닫힘** — 기록 · tick · 학습 로그 `content/tmp/003-t091/2026-12-01.md`는 커밋 ④에 함께 싣는다. push는 사용자 확인 뒤.
 - **마감 보고 알림**(컨트롤러 결정 한 줄씩 — 설계 §0-3 C-1–C-24 · 〔91-n〕 · K-1–K-15): 남은 것 = CP-5 Windows 스크래치 사본(세션 스크래치 · 재귀 삭제가 자동 모드 안전 검사에 막혀 남김) · T093 인계(정정 노트 11 · 14 · 16–18) · `/finish` 인계(정정 노트 9 · §4-3).
+
+## T092 (2026-12-01 조사 · 12-02 설계 확정 — US5 구현 · BFF Route Handler 7 · `src/lib/gateway.ts` · 어댑터 → T089 `gateway.test.ts` 331 passed(T092 몫 325) · `vitest run src/` 353 · T087 로컬 h-8 PASS · 세션 모델 Fable → Opus 5.5)
+
+- **설계 정본** = `design/t092-design.md`(r1 본문 + 확정 보정(부록 B) + 확정 검증 처리(부록 C) — 1,899줄). 컨트롤러 결정 기록 = `.superpowers/t092/decisions-controller.md`(gitignore) · 조사 · 설계 판 · 비판 · 검증 = `.superpowers/t092/{research,design,reviews}/` · 증거 = `.superpowers/t092/evidence/`(사전 해석 · 착수 전 실측 · r1 계산 · 스파이크 CP-S).
+- **T091 push 뒤 관찰**(2026-12-01 · t091 설계 D16): push `f988fa8..19b45ee` → PR #2 CI 통과 — lint · test · events-test 세 job의 frozen 설치 모두 `+467` · 4.5–5.2 s · events-test `Tests  267 passed (267)` · GitGuardian 통과 · 디스크 경고 0.
+- **경과**(워크플로)
+  - 사전 조사 `wf_45620be6-77c`(12-01 — 조사 3(R1 계약 · 시험 정본 / R2 스택 통합 / R3 보안 · 운영 · 선행 의존) → 반박 검증 3 → 종합 1 · 읽기 전용) → 브리프 `.superpowers/t092/research/brief.md`.
+  - 사전 해석(jose 6.2.18 — 저장소 밖 사본 · `--lockfile-only` · 세 번 바이트 동일): 기대 lock sha256 `6468f95b…`(+8 / −0 · 새 이름 jose 하나).
+  - 설계 `wf_91345768-e75`: 초안 r0(1,344줄) → 비판 A(approve_with_fixes — MEDIUM 3) · 비판 B(조건부 — 높음 3: 최종 방어선의 Set-Cookie 0이 계약과 부딪침 · logout 본문 「공백 지움」 판정 · 합격선 9 멈춤 목록이 VD 표보다 좁음) → 컨트롤러 판정 R-1–R-14(30건 — A-11 ⑤만 받지 않음).
+  - r1 · 검증 · 스파이크 `wf_590e222e-e87`이 세션 모델(Fable) 사용 한도로 끊겼다(반환 null — 부분 산출과 측정 컨테이너가 남아 컨트롤러가 기록 뒤 멈춤) → 사용자가 모델을 Opus 5.5로 바꿔 재개 `wf_71bcf8ba-864`(마무리 프롬프트) → r1(1,745줄) · 검증 A(approve_with_fixes — MEDIUM 1 = OpenNext 필수 래퍼가 이미 핸들러 전체를 `waitUntil`에 올린다) · 검증 B(조건부) · CP-S S1–S15(Linux 컨테이너 · 대역 gateway · 측정 전용) → 사용자 결정 U-3 · 판정 F-1–F-20.
+  - 확정 `wf_949b5b0e-e84`(작성 1 → 대조 검증 2: A approve · B revise — MEDIUM 2) → 판정 G-1–G-19 → 고침 `wf_6efb6369-aed`(작성 1 → 대조 검증 2: 둘 다 approve) → 판정 H-1–H-12(컨트롤러가 직접 고침 · 수 변화 0).
+- **사용자 결정**
+  - (12-01) Q1 tick = 로컬 완결(T089 PASS + 자기 시험 — Workers Secrets 투입은 T093 · T081 뒤 · 문면 편차) · Q2 jose 6.2.18 정확 판(pk-3 시험 먼저) · Q3 fu:133 한 줄 + `typecheck`에 전체 tsc(pk-2 시험 먼저) · Q4 로그인 · 로그아웃 UI는 뒤 과제 · Q5 계약 빈틈 보정 a–j · Q6 scope 계약 고정은 T081(T092는 코드 상수) · Q7 `WEB_BFF_CLIENT_ID`는 T081 · Q8 `.claude/settings.json` deny `Read(**/.dev.vars*)` · `Read(**/.env*)`.
+  - (12-01) U-3 = (A) 로컬 서버(preview · `next start`)에서 `Host`가 요청 origin을 바꾸는 것은 기록 · 클라이언트 헤더가 바꾸면 멈춤 · 엣지 뒤 확인 = T093 M14.
+  - (12-02) 설계 §0-5 「확정 때 알릴 것」 37항목(닫힘 8 · 읽기 13 · 강제 3 · 위임된 선택 9 · 남는 선택 1 · 범위 이동 3) = 그대로 진행 — 이견 0 · #11은 권고 쪽(꼴 밖 `email` · `name`은 없는 것으로 보고 로그인 성공).
+- **컨트롤러 결정**(마감 보고에서 한 줄씩 알림 — 설계 §0-3 C-1–C-28 · 판정 R-1–R-14 · F-1–F-20 · G-1–G-19 · H-1–H-12). 주요한 것은 다음과 같다.
+  - C-1 새 사례는 새 시험 파일(gw · cc · ad · rf · sg — id 69 · 계획 204) · 승인 시험 변경은 사전 지정 diff(fu:133 · G8-3b 54줄 · cfg pk-2 · pk-3)뿐
+  - 판정 R-1 logout 본문 = 원문 바이트 정규식 문법 · 판정 R-2 · F-6 최종 방어선 = 라우트별 닫는 꼴 · 전함수(로그 정확히 한 줄) · G-3 callback · logout 쿠키 삭제는 응답 한 자리(`closing`)
+  - 판정 R-4 dev 초기화는 T081 「web 설정 묶음」(T092의 `next.config.ts` 변경 = 주석 둘)
+  - F-1 어댑터는 `ctx.waitUntil`을 등록하지 않는다(OpenNext `cloudflare-node` 래퍼가 핸들러 전체를 등록 — 판정 R-7 뒤집음)
+  - F-10 표준 밖 메서드 · 프레임워크 응답은 BFF 응답 밖(런타임 중립 문장) · G-1 프레임워크 리디렉션 `Location` = 디코딩하지 않은 값의 WHATWG 판정
+- **조건부 질문**(생길 때만): U-1 ⓪ lock 불일치 · 신뢰 · exotic · U-2 상류 POST `content-length` · U-4 승인 시험 변경 필요 · U-5 번들 80% · U-7 런타임 층 헤더 전달.
+- **빌드 조각**(설계 D13): 커밋 ① → ⓪ jose 설치(pk-3 시험 먼저 · `--ignore-scripts` · 기대 lock 바이트 대조 — 커밋 ②) → Ⓟ 사전 지정 diff → Ⓒ 계약 · 규칙 선적용(작업 트리) → 조각 ①–⑦ web-builder opus(조각마다 빨강 → 초록) → ⑧ 빌더 합격선 5–8 → ⑨ 컨테이너 재확인(CP-0–CP-5 · CP-7) → ⑩ 변이(사본 · bm 56) → 리뷰 3렌즈 → ⑪ 문서 → run-all 1회 → 커밋 ③ · tick 91/119.
+- **커밋 ①**(12-02): `t092-design.md`(sha256 `ba34707e…`) + 이 머리 + `.claude/settings.json` deny 두 줄(29 → 31) + `tests/agents/codex-parity.tests.ps1` 기대 deny 31(+ 주석 한 줄 — T076 선례 27 → 29). 확인: run-all 3번(설정 파싱 — skillOverrides · hooks) 통과 · codex-parity 고치기 전 `11 passed, 1 failed`(`claude-1` — deny 29 고정) → 고친 뒤 `12 passed, 0 failed`.

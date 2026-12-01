@@ -212,7 +212,8 @@ Assert 'command-hook-1: handler is wired and Windows dispatch limitation is expl
 $settings = if (Test-Path -LiteralPath '.claude/settings.json') { Get-Content -LiteralPath '.claude/settings.json' -Raw | ConvertFrom-Json } else { $null }
 $overrideNames = if ($settings -and $settings.skillOverrides) { @($settings.skillOverrides.PSObject.Properties.Name) } else { @() }
 # deny 29 = 27 + T076 `Bash(vault *)` · `PowerShell(vault *)`(UD-15, 2026-11-20 — 심층 방어: 에이전트는 vault CLI를 쓰지 않는다)
-$claudeOk = $settings -and @($settings.permissions.deny).Count -eq 29 -and
+# deny 31 = 29 + T092 `Read(**/.dev.vars*)` · `Read(**/.env*)`(Q8, 2026-12-01 — 에이전트는 로컬 비밀 파일 .dev.vars · .env를 읽지 않는다)
+$claudeOk = $settings -and @($settings.permissions.deny).Count -eq 31 -and
     (Same-Set $overrideNames $speckitSkills) -and
     @($overrideNames | Where-Object { $settings.skillOverrides.$_ -cne 'name-only' }).Count -eq 0 -and
     @($settings.hooks.UserPromptSubmit).Count -ge 1 -and @($settings.hooks.PreToolUse).Count -ge 1
