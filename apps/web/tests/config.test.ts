@@ -84,8 +84,8 @@ const SCRIPTS: Record<string, string> = {
   test: 'vitest run',
 };
 
-/** pk-3 dependencies 키 */
-const DEPENDENCIES = ['next', 'react', 'react-dom'];
+/** pk-3 dependencies 키(T092 ⓪ — jose 6.2.18 정확 판을 더했다) */
+const DEPENDENCIES = ['jose', 'next', 'react', 'react-dom'];
 
 /** pk-3 devDependencies 키(⓪ 의존 묶음 — vitest만 ^5.0.5 · @jt/content만 workspace:* · 나머지 정확 판) */
 const DEV_DEPENDENCIES = [
@@ -219,10 +219,10 @@ function isIssuer(value: unknown): boolean {
   return url.protocol === 'https:' && value.startsWith(`${url.origin}/`) && value.endsWith('/') && !/[?#]/.test(value);
 }
 
-/** pk-3 금지 이름(jose · ulid · tailwindcss · @tailwindcss/* · eslint* · next-intl · @sentry/* · better-auth) */
+/** pk-3 금지 이름(ulid · tailwindcss · @tailwindcss/* · eslint* · next-intl · @sentry/* · better-auth — jose는 T092 ⓪부터 dependencies) */
 function isForbiddenDependency(name: string): boolean {
   return (
-    ['jose', 'ulid', 'tailwindcss', 'next-intl', 'better-auth'].includes(name) ||
+    ['ulid', 'tailwindcss', 'next-intl', 'better-auth'].includes(name) ||
     name.startsWith('@tailwindcss/') ||
     name.startsWith('eslint') ||
     name.startsWith('@sentry/')
