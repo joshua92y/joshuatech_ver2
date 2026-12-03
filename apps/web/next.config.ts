@@ -11,12 +11,12 @@ const nextConfig: NextConfig = {
     loaderFile: './src/lib/image-loader.ts',
   },
   // 지우지 않는다(.claude/rules/web.md · contracts/bff-api.md 「번들 예산」 · FR-027).
-  // OpenNext workerd 안내(https://opennext.js.org/cloudflare/howtos/workerd)가 jose를 workerd 전용 코드가 있는 패키지 목록에 두고
-  // 그런 패키지를 이 키에 넣으라고 한다. 이 키는 Next 서버 번들러만 jose를 건너뛰게 하고, OpenNext esbuild 단계가 jose를
-  // Worker 번들에 넣는다 — 「Workers에는 node_modules가 없어 external이면 실행이 실패한다」는 이 조합에 해당하지 않는다.
-  // 참고(2026-11-30): jose 6.x exports에는 workerd 조건이 없다(webapi 단일 빌드). 효과 확인 = VD-T089-5(T092).
+  // OpenNext workerd 안내(https://opennext.js.org/cloudflare/howtos/workerd)가 jose를 이 키에 넣을 패키지 목록에 둔다.
+  // jose 6.x는 exports에 workerd 조건이 없는 webapi 단일 빌드다 — 이 키는 Next 서버 번들러가 jose를 외부 import로 남기게 할 뿐이고,
+  // OpenNext esbuild 단계가 그 import를 풀어 Worker 번들에 넣는다(실측 T092 VD-T089-5: Turbopack이 jose-<hash> 외부 이름과
+  // .next/node_modules 링크로 남기고, OpenNext esbuild가 jose dist/webapi를 handler.mjs에 넣는다 — 번들 코드 모듈은 worker.js 하나).
   serverExternalPackages: ['jose'],
-  // next build 형 검사는 시험을 뺀 설정으로 한다 — T089 시험 파일의 알려진 형 오류(T092에서 정리)가 빌드를 막지 않게(T091 설계 D7).
+  // next build 형 검사는 시험을 뺀 설정으로 한다(빌드 범위 = 제품 코드). 시험까지 보는 검사는 typecheck 스크립트의 둘째 tsc다(T092).
   typescript: { tsconfigPath: './tsconfig.build.json' },
   // X-Powered-By: Next.js · X-OpenNext: 1 응답 헤더를 내지 않는다.
   poweredByHeader: false,

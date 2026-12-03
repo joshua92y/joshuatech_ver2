@@ -110,14 +110,14 @@ else {
     Check 'content' ($c -eq 0 -and $plain -match '(?m)^\s*Tests\s+(\d+) passed \(\1\)\s*$') "exit=$c; see content vitest output above"
 }
 
-# 1b2a8. web-scaffold (T091) — pnpm --filter @jt/web --fail-if-no-match exec vitest run --dir tests: apps/web T091 자기 시험(설정 · / 라우트 · 사전 · 토큰 ·
-#        렌더 · 산출 모드 가드 · 생성 단계 · 경계 가드 — 네트워크 0). gateway.test.ts(T092까지 빨강) · bundle-budget.test.mjs(T093까지 빨강)는 돌지 않는다 —
-#        T092 · T093이 범위를 넓힌다. apps/web/node_modules/next가 없으면 SKIP(T091 의존 설치 전). pnpm이 PATH에 없으면 FAIL 줄. 그 밖에는 exit 0 이면서
+# 1b2a8. web-scaffold (T091 · T092) — pnpm --filter @jt/web --fail-if-no-match exec vitest run --exclude "scripts/**": apps/web 시험 가운데 tests/(T091 자기 시험 +
+#        T092 BFF 어댑터 · 라우트 · gateway 빈틈 · 원문 가드)와 src/(T089 gateway · 오라클 — T092에서 초록)를 돈다(네트워크 0). scripts/bundle-budget.test.mjs(T093까지
+#        빨강)만 뺀다 — T093이 전체 test로 넓힌다. apps/web/node_modules/next가 없으면 SKIP(의존 설치 전). pnpm이 PATH에 없으면 FAIL 줄. 그 밖에는 exit 0 이면서
 #        ANSI를 지운 요약 줄 'Tests  N passed (N)'(실패 · 건너뜀 0)이 있어야 PASS(1b2a7과 같은 규율).
 if (-not (Test-Path 'apps/web/node_modules/next')) { Write-Host 'SKIP web-scaffold -- allowed (apps/web T091 dependencies not installed)' }
 elseif (-not (Get-Command pnpm -ErrorAction SilentlyContinue)) { Check 'web-scaffold' $false 'pnpm not found on PATH' }
 else {
-    $o = pnpm --filter @jt/web --fail-if-no-match exec vitest run --dir tests 2>&1 | Out-String
+    $o = pnpm --filter @jt/web --fail-if-no-match exec vitest run --exclude "scripts/**" 2>&1 | Out-String
     $c = $LASTEXITCODE
     Write-Host ($o.TrimEnd())
     $plain = $o -replace '\x1b\[[0-?]*[ -/]*[@-~]', ''

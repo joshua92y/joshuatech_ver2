@@ -130,7 +130,7 @@ function classify(method: string, u: URL, form: URLSearchParams | null, headers:
 }
 
 export interface Upstream {
-  fetch: ReturnType<typeof vi.fn>;
+  fetch: ReturnType<typeof vi.fn<(input: unknown) => Promise<Response>>>;
   calls: Recorded[];
   unexpected: string[];
   hostile: HostileNeedles;

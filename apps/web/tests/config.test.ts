@@ -80,7 +80,7 @@ const SCRIPTS: Record<string, string> = {
   build: 'node scripts/gen-content.mts --mode production && next build',
   dev: 'node scripts/gen-content.mts --mode development && next dev',
   start: 'next start',
-  typecheck: 'node scripts/gen-content.mts --mode production && next typegen && tsc --noEmit -p tsconfig.build.json',
+  typecheck: 'node scripts/gen-content.mts --mode production && next typegen && tsc --noEmit -p tsconfig.build.json && tsc --noEmit -p tsconfig.json',
   test: 'vitest run',
 };
 

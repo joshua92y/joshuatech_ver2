@@ -1588,6 +1588,60 @@ describe("G8 하류 헤더(C8) · 클라이언트 헤더 비전달", () => {
       assertResponseHeaders(route, outcome, out.res, { endSession: route === "logout" });
     },
   );
+
+  // T092 착수(t086 정정 노트 14 · 검증 V3-1): G8-3은 라우트마다 정상 갈래 하나만 돈다 — logout `{"all_devices":true}` 갈래와
+  // /api/session inactive 갈래(RFC 7009 호출)에도 적대 쿠키 · 헤더를 실어 하류 · 로그 · 응답 0을 본다. 라우트마다 새 인스턴스
+  // (캐시 공유 0)이고 하류 호출 종류 · 순서가 정확해야 한다(공허 0). 기존 G8-3 세 행은 그대로다(추가만).
+  it.each([
+    [
+      "logout all_devices:true",
+      "logout",
+      '{"all_devices":true}',
+      true,
+      204,
+      ["check", "token-refresh", "token-exchange", "sessions-revoke", "rfc7009"],
+      "logout-deleted",
+    ],
+    ["session inactive", "session", null, false, 401, ["check", "rfc7009"], "session-deleted"],
+  ] as Array<[string, "session" | "logout", string | null, boolean, number, CallKind[], Outcome]>)(
+    "G8-3b [%s] 새 인스턴스(캐시 0) — 세션 · CSRF + 적대 쿠키(CF_Authorization · 옛 이름 · pkce) · 적대 헤더 → 하류 호출 있음 · 하류 · 로그 · 응답 0",
+    async (_l, route, body, active, status, kinds, outcome) => {
+      const ctx = await setup();
+      standard(ctx);
+      if (!active) ctx.up.on("check", json(200, { active: false }));
+      const s = await mintSession(ctx);
+      const all = await hostileClient(ctx);
+      expect(all.map((i) => i.label)).toEqual(HOSTILE_LABELS);
+      const cookie = cookieOf(s, all.flatMap((i) => i.cookies));
+      const headers = all.flatMap((i) => i.headers);
+      const needles = Object.assign({}, ...all.map((i) => i.needles), sessionNeedles(s)) as Needles;
+      expect(Object.keys(needles), "needles carry the incoming session · CSRF · pkce values (V3-1)").toEqual(
+        expect.arrayContaining([
+          "incoming __Host-jt_session",
+          "incoming __Host-jt_csrf",
+          "incoming __Host-jt_pkce",
+          "incoming pkce verifier",
+          "incoming pkce state",
+        ]),
+      );
+      const request =
+        route === "session"
+          ? get(ROUTE_PATH.session, { cookie, headers })
+          : post(ROUTE_PATH.logout, { cookie, csrf: s.csrf, body, headers });
+      const out = await run(ctx, route, request);
+      expect(out.status, `${route} status`).toBe(status);
+      expect(ctx.up.kinds(), `${route} downstream kinds (fresh instance — no cache hit)`).toEqual(kinds);
+      if (route === "logout") {
+        expect(ctx.up.ofKind("sessions-revoke")[0].json, "all-devices body is not narrowed").toEqual({
+          all_devices: true,
+          reason: "logout_all",
+        });
+      }
+      expectNoNeedlesDownstream(ctx, needles);
+      expectNoNeedles(ctx, [out], needles);
+      assertResponseHeaders(route, outcome, out.res, { endSession: route === "logout" });
+    },
+  );
 });
 
 // ════════════════════════════════════════════════════════════════════════════════════════════════════════

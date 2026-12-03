@@ -53,10 +53,10 @@ Codex는 `.claude/rules/*.md`의 `paths:` YAML을 해석하지 않는다. 경로
 | 콘텐츠 프런트매터 JSON Schema | `pnpm --filter @jt/content --fail-if-no-match schema` — `packages/content/src/schema.ts`에서 `packages/content/schemas/study.schema.json`을 다시 만든다. 다시 돌려 커밋하기 전까지 content vitest 신선도 사례가 FAIL한다 |
 | 웹 앱 시험(vitest — BFF gateway · 번들 예산) | `pnpm --filter @jt/web --fail-if-no-match test` |
 | 웹 콘텐츠 생성(T091) | `pnpm --filter @jt/web --fail-if-no-match exec node scripts/gen-content.mts --mode production` — `apps/web/src/generated/content/`에 쓴다(gitignore · 자기 것이 아닌 디렉터리는 거부); `build` · `dev` · `typecheck`가 먼저 돌린다 |
-| 웹 형 검사(T091) | `pnpm --filter @jt/web --fail-if-no-match run typecheck` — 생성 → `next typegen` → `tsconfig.build.json`으로 `tsc`(시험은 T092까지 제외) |
+| 웹 형 검사(T091 · T092) | `pnpm --filter @jt/web --fail-if-no-match run typecheck` — 생성 → `next typegen` → `tsconfig.build.json`과 `tsconfig.json`으로 `tsc`(T092부터 시험 포함) |
 | 웹 빌드(T091) | `pnpm --filter @jt/web --fail-if-no-match run build`; Worker 빌드 `pnpm --filter @jt/web exec opennextjs-cloudflare build`는 Linux에서만 권위(Windows 미지원 — ADR 0004 · ADR 0011) |
-| 웹 스캐폴드 시험(T091) | `pnpm --filter @jt/web --fail-if-no-match exec vitest run --dir tests` — 전체 `test`는 T092(gateway) · T093(번들 예산)까지 빨강 |
-| E2E `site` 로컬(T091) | `run build` 뒤 `pnpm --filter @jt/web exec next start -H 127.0.0.1 -p <port>`, 그다음 `BASE_URL=http://127.0.0.1:<port>` · `JT_E2E_SITE_MODE=local`로 `node e2e/lib/launch.mjs site` — h-8은 T092까지 실패; 끝나면 서버를 멈춘다 |
+| 번들 예산 밖 웹 시험(T091 · T092) | `pnpm --filter @jt/web --fail-if-no-match exec vitest run --exclude "scripts/**"` — `tests/`(스캐폴드 · BFF 어댑터 · 라우트 · gateway 빈틈 사례)와 `src/`(T089 gateway); 전체 `test`는 T093(번들 예산)까지 빨강 |
+| E2E `site` 로컬(T091) | `run build` 뒤 `pnpm --filter @jt/web exec next start -H 127.0.0.1 -p <port>`, 그다음 `BASE_URL=http://127.0.0.1:<port>` · `JT_E2E_SITE_MODE=local`로 `node e2e/lib/launch.mjs site` — 끝나면 서버를 멈춘다(로컬에서 h-7은 건너뛴다) |
 | E2E `site` 프로젝트(T087) | `BASE_URL`과 `JT_E2E_SITE_MODE`(`local` 또는 `prod`)를 env에 두고 `node e2e/lib/launch.mjs site`; 다른 런처 모드는 `e2e/README.md` |
 | E2E `site` 빨강 관찰(T087) | `node e2e/lib/launch.mjs site-red` — 닫힌 루프백 포트; 빨강 서명 `[gate] site-absent until T091`은 T091 스캐폴드로 끝났고 그 뒤로는 `[env] site-server-not-running`을 낸다(회귀 아님) |
 | `specs/README.md` 재생성 | `pwsh -NoProfile -File scripts/update-specs-index.ps1` — run-all `scripts`/`specs-index-fresh`가 FAIL이면 실행 후 `specs/README.md`를 커밋; `error: <dir>/spec.md: …`이면 해당 spec 헤더를 고치고 재실행 |
