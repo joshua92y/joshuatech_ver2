@@ -1,0 +1,42 @@
+/*
+ * apps/web/src/design/tokens/primitive.css — T091(D12 · FR-031): 원시 토큰(--jt-ref-*) — 날 값만 담는다.
+ * 3계층(.claude/rules/web.md 「Design tokens」): primitive → semantic → component. 컴포넌트는 이 층을 직접 참조하지 않는다.
+ * 테마 전환은 semantic만 다시 잇는다 — 이 파일에는 미디어 규칙을 두지 않는다(dark에서도 값이 그대로다 — h-6).
+ * 셀렉터는 정확히 :root만 둔다(e2e/lib/site-probe.ts는 selectorText가 :root인 규칙만 센다).
+ * 시험: tests/tokens.test.ts tk-1 · tk-6.
+ */
+:root {
+  --jt-ref-color-neutral-0: #ffffff;
+  --jt-ref-color-neutral-50: #f6f7f9;
+  --jt-ref-color-neutral-100: #eceef2;
+  --jt-ref-color-neutral-300: #c9ced6;
+  --jt-ref-color-neutral-400: #9aa3b0;
+  --jt-ref-color-neutral-600: #4b5563;
+  --jt-ref-color-neutral-700: #374151;
+  --jt-ref-color-neutral-900: #151a21;
+  --jt-ref-color-blue-300: #8ab4ff;
+  --jt-ref-color-blue-700: #1d4ed8;
+  --jt-ref-color-amber-100: #fdf0d5;
+  --jt-ref-color-amber-300: #f3c46b;
+  --jt-ref-color-amber-800: #7a4a00;
+  --jt-ref-color-amber-900: #3d2a05;
+
+  --jt-ref-space-1: 0.25rem;
+  --jt-ref-space-2: 0.5rem;
+  --jt-ref-space-4: 1rem;
+  --jt-ref-space-6: 1.5rem;
+  --jt-ref-space-8: 2rem;
+
+  --jt-ref-radius-2: 0.5rem;
+  --jt-ref-radius-full: 999px;
+  --jt-ref-border-width-1: 1px;
+  --jt-ref-size-48: 48rem;
+
+  --jt-ref-font-family-sans: system-ui, sans-serif;
+  --jt-ref-font-size-1: 0.8125rem;
+  --jt-ref-font-size-2: 1rem;
+  --jt-ref-font-weight-400: 400;
+  --jt-ref-font-weight-700: 700;
+  --jt-ref-line-height-tight: 1.3;
+  --jt-ref-line-height-normal: 1.6;
+}

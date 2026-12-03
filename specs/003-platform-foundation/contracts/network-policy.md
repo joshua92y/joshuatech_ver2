@@ -109,7 +109,7 @@ egress:
 
 | 출발 | 도착 | 포트 | 용도 |
 |---|---|---|---|
-| `identity` | 외부 | 443 | 소셜 로그인(github·google) |
+| `identity` | 외부 | 443 | 소셜 로그인(github·google) · Authentik 업데이트 확인(T080 보정 2026-12-03 — 사용자 결정 2026-12-03(`design/t080-design.md` §0-1 C5) 「update check 기본 유지」 · 정책 변화 0) |
 | `jt-dev` · `jt-prod` | 외부 | 443 | Cloudflare Access certs(`joshua-tech.cloudflareaccess.com/cdn-cgi/access/certs`) · Sentry ingest |
 | `cert-manager` | 외부 | 443 | `api.cloudflare.com`(DNS-01) · Let's Encrypt ACME 디렉터리·주문 |
 | `cert-manager` | `1.1.1.1` | 53 | DNS-01 전파 확인(`ipBlock 1.1.1.1/32`, UDP·TCP) |

@@ -34,14 +34,25 @@ Cmd · Entrypoint · 변이 셋은 기존 매개변수 끝에) · gen-35 argv의
 과 비밀 이름 꼴 · 탐침의 소문자 판정 · 대문자 감시 파일(N6 — DOCKERIGNORE_REEXCLUDE_LINES는 기존 키(= 시험 ID)의 값만 바꾸고 키를 더했다 ·
 감시 파일 이름 대조 · 재제외 짝 시험은 본문만) · 실제 생성 트리 최상위 이름(N7) · pid_alive의 UTF-8 모드(N14 — tasklist를 바이트로 읽는다).
 
+T075(UD-9 B2 · 수정 라운드 1 RB-7 — 파일 끝 절): gen-39 판정 check_aclfile_tokens · check_aclfile_matches_conftest의 골든(템플릿 렌더 꼴)과
+변이 스물(렌더 aclfile의 `-client` 빠짐 · `-client|kill` · reset · Redis 카테고리 이름 · 다른 카테고리 · 명령 · 비밀번호 토큰 · pod 줄 없음 ·
+둘 · OFF · 키 패턴 넓힘 · 읽기 전용 뺌 · 주석 · CRLF와 conftest 쪽 꼬리 빠짐 · resetchannels 없음 · 다른 POD_NAME · 사전 없음 · 구문 오류 ·
+리터럴 아닌 규칙). 수정 라운드 2 RB2-1: 파일 전체 세 줄 판정 check_aclfile_exact를 골든과 변이 합에 더하고 변이 아홉(default 줄 지움 · 켬 ·
+슈퍼유저 줄 더함 · admin 줄 지움 · 채널 &* 뺌 · default ↔ admin 순서 · 끝 LF 없음 · 빈 줄 더함 · BOM)을 ACLFILE_MUTATIONS 끝에 덧붙였다.
+
 T072 마감 라운드(마지막 리뷰 A-2 · B-1 — Z2 · Z3): gen-35 프로필 펼침 탐침 파일의 꼴과 그 판정(check_compose_profile_probe — 골든 · 변이 ·
 실제 Compose 실측은 gen-35 본문) · dockerignore 이름 꼴 다섯의 대소문자 무관 꼴(DOCKERIGNORE_REEXCLUDE_LINES는 기존 키의 값만 바꿨다 ·
 DOCKERIGNORE_MUTATIONS · 탐침 이름 표는 끝에 덧붙였다 · 비밀 후보 꼴 열하나 전부의 대소문자 무관 판정 bare_letters와 그 자기검사) · 이름 꼴
 대문자 감시 파일 JT-HARNESS-NAME.ENV(감시 파일 이름 대조 · 탐침 스크립트 대문자 이름 · 재제외 짝 시험은 본문만).
+
+E12 경합 유지보수(2026-11-27 CI arm64 실측 · tasks.md 밖 — E12 절 끝): pid_alive가 kill과 is_file() 사이 · is_file()과 읽기 사이에 거둬진
+손자를 끝난 것으로 본다(다시 kill → ESRCH · 읽기 ENOENT/ESRCH) — 전역 os · Path 대역의 결정적 시험 · 기존 판정 고정 · 빗나감 가드(가짜 PID 2^31 − 4).
 """
 
 from __future__ import annotations
 
+import dis
+import errno
 import fnmatch
 import json
 import os
@@ -53,6 +64,7 @@ import subprocess
 import sys
 import threading
 import time
+import types
 import xml.etree.ElementTree as ET
 from collections.abc import Callable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -107,6 +119,9 @@ from tests._tree import (
     T072_CRONJOB_FILES,
     T072_FILE_PATTERNS,
     T072_FILES,
+    check_aclfile_exact,
+    check_aclfile_matches_conftest,
+    check_aclfile_tokens,
     check_base_kustomization,
     check_copier_settings,
     check_dockerfile_text,
@@ -1968,7 +1983,15 @@ def pid_alive(pid: int) -> bool:
     except ProcessLookupError:
         return False
     status = Path(f"/proc/{pid}/status")  # 거두지 않은 좀비(State: Z)는 끝난 것이다 — PID 1이 거두지 않는 환경 대비
-    return not (status.is_file() and "\nState:\tZ" in status.read_text(encoding="utf-8", errors="replace"))
+    # E12 경합 두 창(2026-11-27 CI arm64 실측 — 새 부모가 좀비를 거둔다): ① kill과 is_file() 사이면 status가 없다 — 다시 kill해 ESRCH면 끝남
+    # (/proc 없는 POSIX는 kill을 따른다). ② is_file()과 읽기 사이면 open이 ENOENT를, 끝나 가는 태스크의 read가 ESRCH를 낸다 — 끝남.
+    try:
+        if not status.is_file():
+            os.kill(pid, 0)
+            return True
+        return "\nState:\tZ" not in status.read_text(encoding="utf-8", errors="replace")
+    except (FileNotFoundError, ProcessLookupError):
+        return False
 
 
 def test_run_kills_process_tree_on_timeout(tmp_path: Path) -> None:
@@ -2015,6 +2038,101 @@ def test_pid_alive_reads_tasklist_output_in_utf8_mode() -> None:
     ok, tail, verdicts = result.ok, result.stderr[-1500:], result.stdout.split()
     assert ok, tail
     assert verdicts == ["True", "False"], verdicts
+
+
+# E12 경합(2026-11-27 CI arm64 실측): pid_alive의 POSIX 갈래를 어느 OS에서나 시간에 기대지 않고 돈다 — 그 함수가 보는 전역 os ·
+# Path(· subprocess)만 대역으로 바꾼다(실제 모듈은 그대로). 대역 메서드는 바뀐 전역을 쓰지 않는다. 대역이 빗나가도 해가 없게 가짜 PID는
+# 4의 배수 2^31 − 4다(Windows PID < 2^26 · Linux pid_max ≤ 2^22 밖 — 진짜 os.kill이 불려도 OpenProcess 실패 · ESRCH로 끝난다).
+FAKE_PID = 2**31 - 4
+# pid_alive가 읽는 전역 이름 전부 — 바뀌면(from os import kill · 함수 안 import · 기본값 · 클로저 포함) 대역이 다 덮는지 보고 고친다
+PID_ALIVE_GLOBALS = frozenset({"FileNotFoundError", "Path", "ProcessLookupError", "os", "subprocess"})
+
+
+class _PosixProcStub:
+    """os.kill과 /proc/<pid>/status의 대역 — n번째 kill은 kill_errnos[n](없거나 None이면 성공)을 낸다. 부른 kill · 연 경로 · 읽기를
+    남긴다."""
+
+    def __init__(
+        self, *, exists: bool, text: str = "", read_errno: int | None = None, kill_errnos: tuple[int | None, ...] = ()
+    ) -> None:
+        self.exists, self.text, self.read_errno, self.kill_errnos = exists, text, read_errno, kill_errnos
+        self.kills: list[tuple[int, int]] = []
+        self.opened: list[str] = []
+        self.reads = 0
+
+    def kill(self, pid: int, signal: int) -> None:
+        self.kills.append((pid, signal))
+        code = self.kill_errnos[len(self.kills) - 1] if len(self.kills) <= len(self.kill_errnos) else None
+        if code is not None:  # OSError(errno, …)는 errno의 하위 클래스(ProcessLookupError …)가 된다
+            raise OSError(code, errno.errorcode[code])
+
+    def path(self, raw: str) -> _PosixProcStub:
+        self.opened.append(raw)
+        return self
+
+    def is_file(self) -> bool:
+        return self.exists
+
+    def read_text(self, encoding: str | None = None, errors: str | None = None) -> str:
+        self.reads += 1
+        if self.read_errno is not None:  # ENOENT → FileNotFoundError · ESRCH → ProcessLookupError
+            raise OSError(self.read_errno, errno.errorcode[self.read_errno], self.opened[-1])
+        return self.text
+
+
+def posix_pid_alive(stub: _PosixProcStub) -> bool:
+    # 빗나감 가드: 대역 밖 이름으로 kill이나 경로에 닿을 길이 생겼으면 pid_alive를 부르기 전에 실패한다
+    codes, instructions = [pid_alive.__code__], []
+    while codes:
+        code = codes.pop()
+        codes.extend(const for const in code.co_consts if isinstance(const, types.CodeType))
+        instructions.extend(dis.get_instructions(code))
+    loaded = frozenset(ins.argval for ins in instructions if ins.opname == "LOAD_GLOBAL")
+    imports = [ins.argval for ins in instructions if ins.opname in ("IMPORT_NAME", "IMPORT_FROM")]
+    bindings = (pid_alive.__defaults__, pid_alive.__kwdefaults__, pid_alive.__closure__)
+    assert (loaded, imports, bindings) == (PID_ALIVE_GLOBALS, [], (None, None, None)), "pid_alive가 대역 밖 이름에 닿는다"
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setitem(pid_alive.__globals__, "os", types.SimpleNamespace(name="posix", kill=stub.kill))
+        patch.setitem(pid_alive.__globals__, "Path", stub.path)
+        patch.setitem(pid_alive.__globals__, "subprocess", types.SimpleNamespace())  # POSIX 갈래가 쓰면 AttributeError
+        return pid_alive(FAKE_PID)
+
+
+@pytest.mark.parametrize("code", [errno.ENOENT, errno.ESRCH], ids=["ENOENT", "ESRCH"])
+def test_pid_alive_says_ended_when_proc_status_vanishes_mid_read(code: int) -> None:
+    """(창 ②) is_file()이 참이었는데 읽는 사이에 새 부모가 좀비를 거두면 open이 ENOENT(FileNotFoundError)를, 끝나 가는 태스크의
+    read가 ESRCH(ProcessLookupError)를 낸다 — 둘 다 끝난 것(False)이다(E12 경합 · 2026-11-27 CI arm64 실측 /proc/<pid>/status)."""
+    stub = _PosixProcStub(exists=True, read_errno=code)
+    alive = posix_pid_alive(stub)
+    assert (alive, stub.kills, stub.opened, stub.reads) == (False, [(FAKE_PID, 0)], [f"/proc/{FAKE_PID}/status"], 1)
+
+
+def test_pid_alive_says_ended_when_reaped_between_kill_and_is_file() -> None:
+    """(창 ①) kill이 성공한 뒤 is_file() 전에 거둬지면 status가 없다(3.13 is_file()은 ENOENT를 삼켜 거짓을 낸다) — kill을 다시 해
+    ESRCH면 끝난 것(False)이다. State Z로 루프를 나온 바로 뒤의 마지막 `assert not pid_alive(pid)`가 이 창에서 거짓 실패한다."""
+    stub = _PosixProcStub(exists=False, kill_errnos=(None, errno.ESRCH))
+    alive = posix_pid_alive(stub)
+    expected = (False, [(FAKE_PID, 0), (FAKE_PID, 0)], [f"/proc/{FAKE_PID}/status"], 0)
+    assert (alive, stub.kills, stub.opened, stub.reads) == expected
+
+
+@pytest.mark.parametrize(
+    ("kill_errnos", "exists", "text", "expected"),
+    [
+        pytest.param((), False, "", (True, 1, 0), id="no-proc-follows-kill"),
+        pytest.param((), True, "Name:\tpython3\nUmask:\t0022\nState:\tZ (zombie)\n", (False, 1, 1), id="zombie"),
+        pytest.param((), True, "Name:\tpython3\nUmask:\t0022\nState:\tS (sleeping)\n", (True, 1, 1), id="sleeping"),
+        pytest.param((errno.ESRCH,), True, "", (False, 0, 0), id="kill-ESRCH"),
+    ],
+)
+def test_pid_alive_posix_verdicts_stay_unchanged(
+    kill_errnos: tuple[int | None, ...], exists: bool, text: str, expected: tuple[bool, int, int]
+) -> None:
+    """E12 경합 고침이 기존 판정을 바꾸지 않는다: /proc 없는 POSIX는 os.kill을 따르고(kill이 늘 성공 → 살아 있음) · State Z는 끝남 ·
+    그 밖의 State는 살아 있음 · os.kill의 ESRCH는 끝남(/proc을 보지 않는다). kill 횟수는 단언하지 않는다(창 ① 고침이 다시 kill한다)."""
+    stub = _PosixProcStub(exists=exists, text=text, kill_errnos=kill_errnos)
+    alive = posix_pid_alive(stub)
+    assert (alive, len(stub.opened), stub.reads) == expected
 
 
 # ---------- E13 시간 예산 · 단계 기록 · 대기 상한 ----------
@@ -3368,3 +3486,86 @@ def test_allowlist_env_keeps_only_allowed_names(monkeypatch: pytest.MonkeyPatch,
     script = "import os, sys; sys.stdout.write(','.join(sorted(n for n in os.environ if n.upper().startswith(('JT_', 'COMPOSE_')))))"
     seen = run([sys.executable, "-c", script], cwd=tmp_path, timeout=60, env=overlay)
     assert seen.ok and seen.stdout == ""
+
+
+# ---------- T075 compose aclfile ↔ 생성 conftest · aclfile 허용 토큰(gen-39 — UD-9 B2 · 수정 라운드 1 RB-7) ----------
+
+# 렌더 꼴 그대로(sample-pod) — 템플릿 compose/dragonfly-dev.acl.jinja · tests/conftest.py.jinja의 DRAGONFLY_USERS
+GOLDEN_POD_ACL_LINE = "USER sample-pod ON nopass %R~revoked:* ~sample-pod:* +@all -@admin -@dangerous -client"
+GOLDEN_ACLFILE = f"USER default OFF +auth +hello\nUSER admin ON nopass ~* &* +@all\n{GOLDEN_POD_ACL_LINE}\n"
+GOLDEN_POD_CONFTEST = (
+    'POD_NAME = "sample-pod"\n'
+    "DRAGONFLY_USERS: dict[str, tuple[str, ...]] = {\n"
+    '    "admin": ("~*", "+@all"),\n'
+    '    POD_NAME: ("resetchannels", "%R~revoked:*", f"~{POD_NAME}:*", "+@all", "-@admin", "-@dangerous", "-client"),\n'
+    "}\n"
+)
+# (이름, aclfile, conftest, 위반 문장에 있어야 할 조각) — 하나만 바꾼 꼴마다 위반 ≥ 1
+ACLFILE_MUTATIONS = [
+    ("pod-tail-client-removed", GOLDEN_ACLFILE.replace(" -client\n", "\n"), GOLDEN_POD_CONFTEST, "-client"),
+    ("pod-client-subcommand-added", GOLDEN_ACLFILE.replace(" -client\n", " -client -client|kill\n"), GOLDEN_POD_CONFTEST, "|"),
+    ("pod-reset-token", GOLDEN_ACLFILE.replace(" -client\n", " -client reset\n"), GOLDEN_POD_CONFTEST, "reset"),
+    ("pod-redis-category-name", GOLDEN_ACLFILE.replace(" -@dangerous", " -@dangerous -@hyperloglog"), GOLDEN_POD_CONFTEST, "@hyperloglog"),
+    ("pod-other-category", GOLDEN_ACLFILE.replace(" -@dangerous", " -@dangerous -@keyspace"), GOLDEN_POD_CONFTEST, "@keyspace"),
+    ("pod-other-command-removed", GOLDEN_ACLFILE.replace(" -client\n", " -client -flushall\n"), GOLDEN_POD_CONFTEST, "-flushall"),
+    ("pod-password-token", GOLDEN_ACLFILE.replace("sample-pod ON nopass", "sample-pod ON >fake-password"), GOLDEN_POD_CONFTEST, "nopass"),
+    ("pod-line-missing", GOLDEN_ACLFILE.replace(GOLDEN_POD_ACL_LINE + "\n", ""), GOLDEN_POD_CONFTEST, "sample-pod"),
+    ("pod-line-twice", GOLDEN_ACLFILE + GOLDEN_POD_ACL_LINE + "\n", GOLDEN_POD_CONFTEST, "sample-pod"),
+    ("pod-line-off", GOLDEN_ACLFILE.replace("sample-pod ON nopass", "sample-pod OFF nopass"), GOLDEN_POD_CONFTEST, "ON nopass"),
+    ("pod-key-pattern-widened", GOLDEN_ACLFILE.replace("~sample-pod:*", "~*"), GOLDEN_POD_CONFTEST, "conftest"),
+    ("pod-read-only-dropped", GOLDEN_ACLFILE.replace("%R~revoked:*", "~revoked:*"), GOLDEN_POD_CONFTEST, "conftest"),
+    ("comment-line", "# local compose users\n" + GOLDEN_ACLFILE, GOLDEN_POD_CONFTEST, "#"),
+    ("crlf-line-ends", GOLDEN_ACLFILE.replace("\n", "\r\n"), GOLDEN_POD_CONFTEST, "\\r"),
+    ("conftest-tail-client-removed", GOLDEN_ACLFILE, GOLDEN_POD_CONFTEST.replace(', "-client")', ")"), "conftest"),
+    ("conftest-resetchannels-missing", GOLDEN_ACLFILE, GOLDEN_POD_CONFTEST.replace('"resetchannels", ', ""), "resetchannels"),
+    ("conftest-pod-name-other", GOLDEN_ACLFILE, GOLDEN_POD_CONFTEST.replace('POD_NAME = "sample-pod"', 'POD_NAME = "other-pod"'), "POD_NAME"),
+    ("conftest-users-missing", GOLDEN_ACLFILE, 'POD_NAME = "sample-pod"\n', "DRAGONFLY_USERS"),
+    ("conftest-unparsable", GOLDEN_ACLFILE, "DRAGONFLY_USERS = {\n", "conftest"),
+    ("conftest-rule-not-literal", GOLDEN_ACLFILE, GOLDEN_POD_CONFTEST.replace('f"~{POD_NAME}:*"', '"~" + POD_NAME + ":*"'), "conftest"),
+    # 수정 라운드 2 RB2-1 — 파일 전체 세 줄 대조(check_aclfile_exact): 토큰 허용 목록 · pod 줄 대조로는 안 잡히던 default · admin 줄 · 다른
+    # USER 줄 · 줄 순서 · 끝 줄바꿈(default 줄을 지우거나 켜거나 슈퍼유저 줄을 더하면 인증 없이 모든 명령이 열린다)
+    ("default-line-removed", GOLDEN_ACLFILE.replace("USER default OFF +auth +hello\n", ""), GOLDEN_POD_CONFTEST, "default 줄"),
+    (
+        "default-line-opened",
+        GOLDEN_ACLFILE.replace("USER default OFF +auth +hello", "USER default ON nopass ~* &* +@all"),
+        GOLDEN_POD_CONFTEST,
+        "default 줄",
+    ),
+    ("extra-superuser-line", GOLDEN_ACLFILE + "USER backdoor ON nopass ~* &* +@all\n", GOLDEN_POD_CONFTEST, "세 줄 밖"),
+    ("admin-line-removed", GOLDEN_ACLFILE.replace("USER admin ON nopass ~* &* +@all\n", ""), GOLDEN_POD_CONFTEST, "admin 줄"),
+    ("admin-channels-dropped", GOLDEN_ACLFILE.replace("~* &* +@all\n", "~* +@all\n", 1), GOLDEN_POD_CONFTEST, "admin 줄"),
+    (
+        "default-admin-swapped",
+        GOLDEN_ACLFILE.replace(
+            "USER default OFF +auth +hello\nUSER admin ON nopass ~* &* +@all\n", "USER admin ON nopass ~* &* +@all\nUSER default OFF +auth +hello\n"
+        ),
+        GOLDEN_POD_CONFTEST,
+        "default 줄",
+    ),
+    ("no-final-newline", GOLDEN_ACLFILE.rstrip("\n"), GOLDEN_POD_CONFTEST, "끝 줄바꿈"),
+    ("extra-final-newline", GOLDEN_ACLFILE + "\n", GOLDEN_POD_CONFTEST, "끝 줄바꿈"),
+    ("bom-at-start", chr(0xFEFF) + GOLDEN_ACLFILE, GOLDEN_POD_CONFTEST, "default 줄"),
+]
+
+
+def test_check_aclfile_golden() -> None:
+    """골든(템플릿의 렌더 꼴) — 허용 토큰만 · pod 줄 하나가 conftest 규칙(resetchannels 뺀 것)과 같고 B2 꼬리로 끝난다 · 파일 전체가 정확히
+    세 줄(default · admin · pod — 끝 LF 하나) → 위반 0."""
+    assert check_aclfile_tokens(GOLDEN_ACLFILE) == []
+    assert check_aclfile_matches_conftest(GOLDEN_ACLFILE, GOLDEN_POD_CONFTEST, "sample-pod") == []
+    assert check_aclfile_exact(GOLDEN_ACLFILE, GOLDEN_POD_CONFTEST, "sample-pod") == []
+
+
+@pytest.mark.parametrize(("name", "acl", "conftest_text", "word"), ACLFILE_MUTATIONS, ids=[name for name, _, _, _ in ACLFILE_MUTATIONS])
+def test_check_aclfile_mutation_caught(name: str, acl: str, conftest_text: str, word: str) -> None:
+    """변이 하나마다 위반 ≥ 1이고 그 까닭 조각이 문장에 있다 — `-client` 빠짐 · `-client|kill` · reset · Redis 카테고리 이름 · 다른 카테고리 ·
+    다른 명령 빼기 · 비밀번호 토큰 · pod 줄 없음 · 둘 · OFF · 키 패턴 넓힘 · 읽기 전용 뺌 · 주석 · CRLF · conftest 쪽 꼬리 빠짐 ·
+    resetchannels 없음 · 다른 POD_NAME · DRAGONFLY_USERS 없음 · 읽지 못함 · 리터럴이 아닌 규칙 · (라운드 2) default 줄 지움 · 켬 · 슈퍼유저 줄
+    더함 · admin 줄 지움 · 채널 &* 뺌 · default ↔ admin 순서 · 끝 LF 없음 · 빈 줄 더함 · BOM."""
+    violations = (
+        check_aclfile_tokens(acl)
+        + check_aclfile_matches_conftest(acl, conftest_text, "sample-pod")
+        + check_aclfile_exact(acl, conftest_text, "sample-pod")
+    )
+    assert violations, name
+    assert any(word in item for item in violations), f"{name}: {violations}"

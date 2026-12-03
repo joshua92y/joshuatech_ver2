@@ -3,7 +3,7 @@
 # AGENTS.md — JoshuaTech v2
 
 ## Project
-처음부터 다시 만든 개발자 포트폴리오 플랫폼(v1: `d:\code\joshuatech`). SaaS급 규율과 멀티테넌트 대응 가능한 경계를 갖추고 운영되며, 자신의 학습 노트를 직접 공개한다(learning in public). **현재 상태(SP-1 / feature 003): 플랫폼 기반 작업이 진행 중이며 애플리케이션·패키지·템플릿·인프라·E2E 트리가 존재한다. 스택은 ADR 0002–0010에 기록되어 있다.**
+처음부터 다시 만든 개발자 포트폴리오 플랫폼(v1: `d:\code\joshuatech`). SaaS급 규율과 멀티테넌트 대응 가능한 경계를 갖추고 운영되며, 자신의 학습 노트를 직접 공개한다(learning in public). **현재 상태(SP-1 / feature 003): 플랫폼 기반 작업이 진행 중이며 애플리케이션·패키지·템플릿·인프라·E2E 트리가 존재한다. 스택은 ADR 0002–0011에 기록되어 있다.**
 
 ## Active agent integration
 Spec Kit 통합 대상은 `claude`(`.claude/skills/speckit-*` 아래의 스킬)와 `codex`(`.agents/skills/speckit-*` 아래의 스킬)이며, 기본 통합은 계속 `claude`다. Codex는 이 파일, `.specify/memory/constitution.md`, `specs/<feature>/`를 읽는다. `.claude/settings.json`, 훅, 규칙, 에이전트를 자동으로 상속하지는 않으며, 아래 어댑터가 공유 Markdown 본문을 명시적으로 재사용하고 Claude 동작은 그대로 둔 채 Codex 고유 배선을 제공한다. 다른 에이전트(Gemini 등)는 워크플로우를 수동으로 따른다. 모든 에이전트는 승인된 `spec.md`, `plan.md`, `tasks.md`를 절대 수정해서는 안 된다.
@@ -32,6 +32,7 @@ Codex는 `.claude/rules/*.md`의 `paths:` YAML을 해석하지 않는다. 경로
 | `.claude/rules/content.md` | `content/**` |
 | `.claude/rules/django-pod.md` | `apps/*/pyproject.toml`, `apps/*/*.py`, `apps/*/**/*.py`, `apps/*/Dockerfile`, `packages/django-common/**`, `templates/django-pod/**` |
 | `.claude/rules/docs.md` | `docs/**` |
+| `.claude/rules/e2e.md` | `e2e/**`, `playwright.config.ts` |
 | `.claude/rules/events.md` | `packages/events/**` |
 | `.claude/rules/fastapi-pod.md` | `templates/fastapi-pod/**`, `packages/fastapi-common/**` |
 | `.claude/rules/infra.md` | `infra/**`, `scripts/**` |
@@ -48,6 +49,16 @@ Codex는 `.claude/rules/*.md`의 `paths:` YAML을 해석하지 않는다. 경로
 | Codex 파괴 명령 핸들러 contract | `pwsh -NoProfile -File tests/hooks/run-codex-command-policy-tests.ps1` |
 | Codex 어댑터 동등성 | `pwsh -NoProfile -File tests/agents/codex-parity.tests.ps1` |
 | 전체 저장소 점검 | `pwsh -NoProfile -File tests/run-all.ps1` |
+| 콘텐츠 로더 시험(vitest) | `pnpm --filter @jt/content --fail-if-no-match test` — `--fail-if-no-match`가 없으면 일치하는 패키지가 없어도 exit 0 |
+| 콘텐츠 프런트매터 JSON Schema | `pnpm --filter @jt/content --fail-if-no-match schema` — `packages/content/src/schema.ts`에서 `packages/content/schemas/study.schema.json`을 다시 만든다. 다시 돌려 커밋하기 전까지 content vitest 신선도 사례가 FAIL한다 |
+| 웹 앱 시험(vitest — BFF gateway · 번들 예산) | `pnpm --filter @jt/web --fail-if-no-match test` |
+| 웹 콘텐츠 생성(T091) | `pnpm --filter @jt/web --fail-if-no-match exec node scripts/gen-content.mts --mode production` — `apps/web/src/generated/content/`에 쓴다(gitignore · 자기 것이 아닌 디렉터리는 거부); `build` · `dev` · `typecheck`가 먼저 돌린다 |
+| 웹 형 검사(T091 · T092) | `pnpm --filter @jt/web --fail-if-no-match run typecheck` — 생성 → `next typegen` → `tsconfig.build.json`과 `tsconfig.json`으로 `tsc`(T092부터 시험 포함) |
+| 웹 빌드(T091) | `pnpm --filter @jt/web --fail-if-no-match run build`; Worker 빌드 `pnpm --filter @jt/web exec opennextjs-cloudflare build`는 Linux에서만 권위(Windows 미지원 — ADR 0004 · ADR 0011) |
+| 번들 예산 밖 웹 시험(T091 · T092) | `pnpm --filter @jt/web --fail-if-no-match exec vitest run --exclude "scripts/**"` — `tests/`(스캐폴드 · BFF 어댑터 · 라우트 · gateway 빈틈 사례)와 `src/`(T089 gateway); 전체 `test`는 T093(번들 예산)까지 빨강 |
+| E2E `site` 로컬(T091) | `run build` 뒤 `pnpm --filter @jt/web exec next start -H 127.0.0.1 -p <port>`, 그다음 `BASE_URL=http://127.0.0.1:<port>` · `JT_E2E_SITE_MODE=local`로 `node e2e/lib/launch.mjs site` — 끝나면 서버를 멈춘다(로컬에서 h-7은 건너뛴다) |
+| E2E `site` 프로젝트(T087) | `BASE_URL`과 `JT_E2E_SITE_MODE`(`local` 또는 `prod`)를 env에 두고 `node e2e/lib/launch.mjs site`; 다른 런처 모드는 `e2e/README.md` |
+| E2E `site` 빨강 관찰(T087) | `node e2e/lib/launch.mjs site-red` — 닫힌 루프백 포트; 빨강 서명 `[gate] site-absent until T091`은 T091 스캐폴드로 끝났고 그 뒤로는 `[env] site-server-not-running`을 낸다(회귀 아님) |
 | `specs/README.md` 재생성 | `pwsh -NoProfile -File scripts/update-specs-index.ps1` — run-all `scripts`/`specs-index-fresh`가 FAIL이면 실행 후 `specs/README.md`를 커밋; `error: <dir>/spec.md: …`이면 해당 spec 헤더를 고치고 재실행 |
 | Spec Kit CLI(초기화 / 업그레이드 / 확장) | `~/.local/bin`의 `specify`(`uv`로 설치); 절차는 `docs/runbooks/spec-kit-upgrade.md` |
 
