@@ -6115,3 +6115,82 @@ cert-manager는 TXT 조회 **전에** `followCNAMEs`를 돌린다. 그래서 이
   - Traefik `rancher/mirrored-library-traefik:3.7.15` → UD-13b 관문(≥ 3.7.18) 미충족 · K3s `v1.36.6+k3s1`(두 노드) · Argo CD `argocd-server` digest 고정 판.
   - 노드 A(`joshtech-api` · role platform): 할당 가능 12.6 GiB · 사용 5,597 Mi(43 %) · 요청 메모리 4,182 Mi(32 %) · 한도 합 7,232 Mi · CPU 요청 1,285m(64 %) / 노드 B(`joshtech-cache` · data) 사용 2,960 Mi(22 %).
   - Application 25개 전부 Synced/Healthy(`platform-authentik` = 리소스 0 · gitops `cb3ba13`) · ns `identity` PSA restricted(enforce · audit · warn) · CNPG `pg-main` healthy(1/1 · PG 18.6) · Database `authentik`(owner `authentik_owner` · applied) · DatabaseRole `authentik_owner` applied · identity ES `pg-main-ca` SecretSynced(store `k8s-data-ca`) · ClusterSecretStore 5 Ready(`k8s-data-ca` · `vault-data` · `vault-dev` · `vault-platform` · `vault-prod`) · agent-view의 identity Secret 목록 = Forbidden(설계대로 — Secret 제외 RBAC).
+
+## T080 (2026-12-03 조사 · 설계 확정 — US4 구현 · platform-gitops `platform/authentik/` Authentik 2026.8.7(G1 Ingress 없는 내부 배포 → G2 `auth.joshuatech.dev`) · gitops 검사 15 AK · 운영자 블록 일곱 → T078 라이브 줄 `6/12/4` → G2 뒤 `11/7/4` · 세션 모델 Opus 5.5)
+
+- **설계 정본** = `design/t080-design.md`(r3 본문 + 확정 보정 P-50–P-52 — 1,771줄 · sha256 `3c1e5075…`).
+  - 컨트롤러 결정 기록: `.superpowers/t080/decisions-controller.md`(gitignore)
+  - 조사 · 설계 판 · 비판 · 검증: `.superpowers/t080/{research,design,reviews}/`
+  - 증거: `.superpowers/t080/evidence/` — r0–r3 · final(렌더 탐침 · 변이 · 평가기) · `contract-first/`(계약 선적용 기준선)
+- **경과**(워크플로)
+  - 사전 조사 `wf_9e98880d-247`(12-03): 조사 3 → 반박 검증 3 → 종합 1 → 브리프 `.superpowers/t080/research/brief.md`. 라이브 확인은 agent-view 토큰 만료로 0건이었고, 운영자 창에서 읽기로 확인했다(위 「## T078 라이브 관찰 · tick」).
+  - 설계 `wf_6b07ead7-3c9`
+    - 초안 r0(1,203줄 · 렌더 탐침)
+    - 비판 A: approve_with_fixes
+    - 비판 B: 조건부 — 높음 1(bootstrap 토큰이 DB에 평문 → CNPG 백업 ≈ 90일 · 복원하면 되살아남)
+    - → 판정 P-1–P-14
+  - r1 `wf_7ff2a823-65f`(1,462줄)
+    - 검증 A: approve_with_fixes
+    - 검증 B: 조건부 — 필수 넷(2026.8.7은 틀린 토큰에 403 · 렌더 객체 집합 미고정 · 키 정규화 `..` 우회 · Q4 범위에 K3s 번들 · cert-manager · CNPG 권한)
+    - → 판정 P-15–P-37
+  - r2 `wf_732c8df6-c97`(1,579줄)
+    - 검증 A: LOW 5
+    - 검증 B: 조건부 — 필수 둘(15.10이 네임스페이스를 묶지 않음 · property 없는/gjson ES가 bootstrap 값을 server env로)
+    - → 판정 P-38–P-49 + 수렴 규칙(r3 검증이 마지막 회차 — 막는 지적은 커밋 ① 전 계약 문장 · 중 이상 보안 우회뿐)
+  - r3 `wf_4001c3d3-75c`(1,688줄)
+    - 검증 A · B 모두 막음 0(빌더 인계 7 + 11)
+    - → 판정 P-50–P-52(ES `target` 키 정확 · 프로브 처리기 · `lifecycle` 0 — 계약 ③ ④가 바뀌어 커밋 ① 전에 닫음)
+  - 확정 `wf_941be302-09e`: 확정 작성 → 계약 선적용 적용 → 독립 대조 ∥ 확정 대조
+    - 확정본 평가 94/94
+    - 계약 선적용 다섯 행(gr 허용 목록 행 · 「(T080)」 줄 · hna:25 · :45 · np:112) — 독립 대조 어긋남 0 · 이음새 판단 1(hna:25 칸 끝 「. 」 — 계약 덧붙임 선례 꼴 · 그대로)
+    - 확정 대조 고칠 것 0(독립 평가기 99/99)
+    - 컨트롤러 보정 1: hna:45의 VD 표기를 같은 문단 꼴 「(추론 — T080 VD-T080-rbac)」로 — 설계 · 계약을 같이 고치고 적용 검증기를 다시 돌려 PASS
+- **사용자 결정**
+  - (12-03 — 한 번에 하나씩)
+    - Q1: 관문을 G2(공개)로 좁힌다. G1 내부 배포는 지금 하고, G2 직전에 Traefik ≥ 3.7.18을 다시 판정한다. 12-06 창까지 K3s v1.36.7이 승격되지 않으면 다시 여쭌다.
+    - Q2: Authentik 2026.8.7. G1 머지는 12-10 04:00 KST 뒤에 한다. 그 전에 새 8.x · GHSA · 2026.11 GA가 나오면 다시 여쭌다.
+    - Q3: G1 → G2.
+    - Q4: bootstrap은 data-model 계약 그대로 둔다(secret_key · bootstrap_password · bootstrap_token). 정리는 개발 마무리(T116 · `/finish`)에 한다 — 만료 없는 superuser 토큰 위험을 받아들임.
+    - Q6: 엣지 Rate Limiting은 G2 뒤 VD-T080-ip를 잰 뒤 정한다.
+    - Q7: G2는 G1 점검 직후.
+    - Q5 · Q8 · Q9 · Q10 · C1–C14: 권고대로(묶음).
+  - (12-03 확정 때)
+    - U-1: (나) 표식 `$ProviderPending` — G2 뒤 T081 전 Authentik 404 = `[gate]` · 커밋 ②′
+    - 설계 §0-5 명시 확인 일곱 행을 모두 확인했다:
+      - #4 비밀번호 생성 · 꺼내기 · 클립보드 점검
+      - #6 15.11 범위 · 키 정규화 저장소 전체
+      - #9 스냅샷은 PR-A만
+      - #13 hna:25 뜻 변경
+      - #15 Q4 범위 확대
+      - #16 보존 설정 전 이벤트 365일
+      - #17 Q7 대가 범위
+- **컨트롤러 결정**(설계 §0-3 C-1–C-28 · 판정 P-1–P-52) — 주요한 것
+  - ES 셋: `authentik-db-owner` · `authentik-secret-key` · `authentik-bootstrap`. bootstrap은 worker env에만 둔다.
+  - 검사 15 AK(15.0–15.13)
+    - 렌더 객체 (group, kind, ns, 이름) 정확 집합
+    - env 이름 · 비밀 짝 · ES data 표 · 컨테이너 꼴 · 프로브 처리기 · 볼륨 · 마운트 정확 집합
+    - 차트 tgz · 이미지 digest · 차트 Secret 키 기록값(판 키 — 계약 밖)
+    - 키 정규화(15.11)
+    - 단계 표식 둘: `AK_INGRESS_PHASE` g1 → g2 · `AK_BOOTSTRAP_PHASE` worker-only → none
+    - 모든 사례(113)를 표식을 명시한 vsh 사본으로 돌린다.
+  - 운영자 블록 일곱(R · W · RV · S0 · S1 · P · V)
+    - 판정과 쓰기를 나눈다.
+    - 클립보드 점검은 공통이다(켜져 있으면 STOP).
+    - 403(DRF) 갈래는 `detail`을 Ordinal로 대조한다.
+    - OOBE 선점 신호는 akadmin `login` 수다(운영자 첫 UI 로그인 전만).
+  - attestation 필수: 서명 주체 · source-ref 고정 · `--deny-self-hosted-runners`
+  - Q4 정리 순서 고정(설계 §5-2) + 복원 주의(DB · Vault · K3s 번들 ≈ 90일)
+- **조건부 질문**(생길 때만): U-2 첫 기동이 startupProbe를 넘김 · U-3 S1 PATCH 거부 · U-4 VD-T080-ip (나).
+- **이어받는 대기 목록**: T080 bootstrap 정리(Q4) — T116 · `/finish` 전 · 순서 = t080 §5-2(설계 C-23).
+- **빌드 순서**(설계 D8 · D13)
+  1. 커밋 ①
+  2. B1 gitops PR-A(worktree `gitops-a` · 조각 ⓪–④ · 15 AK 시험 먼저) ∥ B2 블록 · 하네스 → 커밋 ②
+  3. 운영자 블록 R · W(L2–L5) → PR-A 머지(운영자 · 12-10 04:00 KST 뒤)
+  4. V · S0 · S1(L9)
+  5. 커밋 ②′ → PR-B(G2 — D10 관문) · PR-C
+  6. P · V ip(L16) → Q6
+  7. 커밋 ③ · tick
+- **커밋 ①**(12-03): `t080-design.md`(1,771줄 · sha256 `3c1e5075…`) + 이 머리 + 계약 선적용
+  - gr `+2 −0`: 허용 목록 행 :309 · 「(T080)」 줄 :284
+  - hna `+2 −2`: :25 · :45
+  - np `+1 −1`: :112 용도 칸
