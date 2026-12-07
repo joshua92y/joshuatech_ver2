@@ -6223,3 +6223,18 @@ cert-manager는 TXT 조회 **전에** `followCNAMEs`를 돌린다. 그래서 이
   - hna `+1 −1`: :45(토큰 · 첫 비밀번호는 G1에서만 · 공개 기간 0 · 정리 이전 사본)
   - dm `+1 −1`: :159(`kv/platform/authentik` bootstrap 두 키의 수명)
   - bn: 대기 목록 줄(복원 주의) + 이 머리
+- **빌드 4**(12-07–12-08 · `wf_b00cbd22-e20` → 고침 2 `wf_fc06f357-ebc` → 고침 3 `wf_a534024d-dd1`): 커밋 ①′ push 뒤 다시 빌드 — B1 PR-A 2026.11.0 판 ∥ B2 블록 아홉(기존 일곱 고침 → X · X2 새로 → 변이 · README · 런북) → 마지막 리뷰(A 고칠 것 7 · B 10 · K 2) → 고침 → 확인 남은 것 0
+  - PR-A: 펜스 셋 바이트 사본 · 기록값 2026.11.0 행 셋(차트 Secret 키 17) · 렌더 G1 `850abae5…` · G2 `3511b580…` 재현 · 사실 대조 82/82 · 루트 전체 PASS 55 · FAIL 0 · WARN 4(기준선과 같은 집합) · 자기검사 475 · 실패 0 · 커밋 대상 593(수정 7 + 새 586)
+  - 블록 아홉 · 하네스 사례 852/852 · 단언 25,931(고침 3 뒤 · 컨트롤러가 다시 돌려 같음) · 변이 생존 0(마지막 확인이 더한 변이 포함) · 블록 README · 런북 §3 T080 절(+158 −0)
+  - 커밋 ②: `design/t080-blocks/`(블록 아홉 · 하네스 · README) · 런북 §3 T080 절 · 설계 「(② 전)」 보정(부록 L · BJ-15–BJ-17) · 이 줄들 — 학습 로그는 설계 D1대로 커밋 ③
+- **편차 · 더함**(설계 문면 밖 — 받은 결정 · 정본 `.superpowers/t080/decisions-controller.md`)
+  - BJ-1(빌드 1): 검사 15.11 FAIL 주어 = `<디렉터리> (rendered) ExternalSecret/<ns>/<name>`(저장소의 렌더 출처 라벨 관례 — 설계 D5-2 문면에 라벨을 더함 · vts가 고정)
+  - BJ-2(빌드 1): 클립보드 동기화 설정 이름을 확인하지 못하면 `INFO clipboard-sync=unverified(…)` + 창 D 체크리스트에 사람 확인 한 줄
+  - BJ-8(빌드 2): validate job 한도 30분 그대로 — PR-A 첫 CI 실측이 26분을 넘으면 같은 PR에서 다시 계산(사례 묶기 0 · 추정 ≈ 26분 42초)
+  - BJ-9(빌드 2): 빌더가 더한 블록 V · P 끝 줄 · 상수 · 사례(리뷰어 둘이 설계 문면과 충돌 0을 확인)
+  - BJ-12(빌드 4): 기준선 실행은 같은 날 · 같은 env로 다시(외부 스키마 · 차트 저장소 변화가 WARN 집합을 바꿀 수 있다)
+  - BJ-14(빌드 4): 빌더가 더한 판정 · 갈래 — R `purged`의 판 1 규칙 · X2(`read-error(kv-get)` · `FAIL bootstrap-token-form` · 되읽기 판 ≠ n+1 = `STOP unconfirmed` · `readback-unread` · destroy 목록 = destroyed 아닌 옛 판만 · 거부 확인 GET 동안 `VAULT_TOKEN`을 env에서 뺌) · X(`FAIL sessions-count(unparsed)` · DELETE curl 7 = `WAIT port-forward-not-running` · INFO 두 줄은 PASS일 때만) · V(`x` prune-pending에서 Synced면 `WAIT argo-sync(Synced)` · `es-unexpected` · `es-missing` · `logs(worker)` · `ak-ip`의 `FAIL logs(authentik-server)`) · 하네스 꼴(문화권 `-Culture` 등) · 수 정정(설계 §5-5 #5 픽스처 580 → 583 · 빌드 3 커밋 대상 590 → 593)
+  - BJ-15–BJ-17(빌드 4 리뷰 → 설계 보정 「(② 전)」 · 부록 L): V `ak-ip`는 실행기 요청 줄만 분류(2026.11.0은 같은 표식이 `Created Event` 줄에도 들어 설계 글자대로면 늘 `ak-ip-mixed`) · LX8 psql에 `bootstrap_tokens`(기대 `t · 0 · 0`) · X 첫 관문 `STOP token-unrecognized` 갈래의 `INFO now`(다시 돌린 X의 `<revoked-at>` 출처)
+  - BJ-18: 받아들인 잔여 — 검사 15는 값 넷(오류 보고 · PII · 시작 분석 · Base URL)과 파드 spec의 그 밖 키를 묶지 않는다 → PR 리뷰가 막는다 · gitops README §2 「15 AK가 보지 않는 것」 · 경화(계약 ③ ④ ⑥ 값 · 키 고정)는 T116 후보
+  - BJ-19: 펜스 그대로 — ES 머리 주석 단락은 PR-D가 지운다 · kustomization 되돌리기 요약의 「공개 경로 닫기」 참조는 PR-B diff에 한 줄(B4 인계)
+- **이어받는 것**(빌드 4 뒤): C-13 ② 12-06 창 사후 확인(운영자 창 — PR-A 머지 전) · B5 PR-D(PR-A 머지 · G1 점검 · 커밋 ②-D 뒤) · B4 PR-B(PR-D 머지 뒤 · BJ-19 한 줄) · T116 경화 후보(BJ-18)
