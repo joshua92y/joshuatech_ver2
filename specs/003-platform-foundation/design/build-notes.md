@@ -6116,12 +6116,12 @@ cert-manager는 TXT 조회 **전에** `followCNAMEs`를 돌린다. 그래서 이
   - 노드 A(`joshtech-api` · role platform): 할당 가능 12.6 GiB · 사용 5,597 Mi(43 %) · 요청 메모리 4,182 Mi(32 %) · 한도 합 7,232 Mi · CPU 요청 1,285m(64 %) / 노드 B(`joshtech-cache` · data) 사용 2,960 Mi(22 %).
   - Application 25개 전부 Synced/Healthy(`platform-authentik` = 리소스 0 · gitops `cb3ba13`) · ns `identity` PSA restricted(enforce · audit · warn) · CNPG `pg-main` healthy(1/1 · PG 18.6) · Database `authentik`(owner `authentik_owner` · applied) · DatabaseRole `authentik_owner` applied · identity ES `pg-main-ca` SecretSynced(store `k8s-data-ca`) · ClusterSecretStore 5 Ready(`k8s-data-ca` · `vault-data` · `vault-dev` · `vault-platform` · `vault-prod`) · agent-view의 identity Secret 목록 = Forbidden(설계대로 — Secret 제외 RBAC).
 
-## T080 (2026-12-03 조사 · 설계 확정 — US4 구현 · platform-gitops `platform/authentik/` Authentik 2026.8.7(G1 Ingress 없는 내부 배포 → G2 `auth.joshuatech.dev`) · gitops 검사 15 AK · 운영자 블록 일곱 → T078 라이브 줄 `6/12/4` → G2 뒤 `11/7/4` · 세션 모델 Opus 5.5)
+## T080 (2026-12-03 조사 · 설계 확정 · 12-07 보정 r5 — US4 구현 · platform-gitops `platform/authentik/` Authentik 2026.11.0(12-04 Q2′ — 2026.8.7에서 바꿈 · G1 Ingress 없는 내부 배포 → bootstrap 정리 → G2 `auth.joshuatech.dev`) · gitops 검사 15 AK · 운영자 블록 아홉 → T078 라이브 줄 `6/12/4` → G2 뒤 `11/7/4` · 세션 모델 Opus 5.5)
 
-- **설계 정본** = `design/t080-design.md`(r3 본문 + 확정 보정 P-50–P-52 — 1,771줄 · sha256 `3c1e5075…`).
+- **설계 정본** = `design/t080-design.md`(①′ 판 — 확정본(커밋 ① · 1,771줄 · sha256 `3c1e5075…`) + 12-07 보정 r5 · r5b · r5c · r5d · 컨트롤러 고침 C5d — 2,261줄 · sha256 `82a07cb1…`).
   - 컨트롤러 결정 기록: `.superpowers/t080/decisions-controller.md`(gitignore)
   - 조사 · 설계 판 · 비판 · 검증: `.superpowers/t080/{research,design,reviews}/`
-  - 증거: `.superpowers/t080/evidence/` — r0–r3 · final(렌더 탐침 · 변이 · 평가기) · `contract-first/`(계약 선적용 기준선)
+  - 증거: `.superpowers/t080/evidence/` — r0–r3 · final(렌더 탐침 · 변이 · 평가기) · `contract-first/`(계약 선적용 기준선) · `q2p/`(2026.11.0 차이 조사 — 원문 사본 · 렌더 · 검사 15 실측) · `r5/`(r5–r5d — 계약 대조기 · 펜스 · 렌더 · 확인 스크립트)
 - **경과**(워크플로)
   - 사전 조사 `wf_9e98880d-247`(12-03): 조사 3 → 반박 검증 3 → 종합 1 → 브리프 `.superpowers/t080/research/brief.md`. 라이브 확인은 agent-view 토큰 만료로 0건이었고, 운영자 창에서 읽기로 확인했다(위 「## T078 라이브 관찰 · tick」).
   - 설계 `wf_6b07ead7-3c9`
@@ -6145,12 +6145,20 @@ cert-manager는 TXT 조회 **전에** `followCNAMEs`를 돌린다. 그래서 이
     - 계약 선적용 다섯 행(gr 허용 목록 행 · 「(T080)」 줄 · hna:25 · :45 · np:112) — 독립 대조 어긋남 0 · 이음새 판단 1(hna:25 칸 끝 「. 」 — 계약 덧붙임 선례 꼴 · 그대로)
     - 확정 대조 고칠 것 0(독립 평가기 99/99)
     - 컨트롤러 보정 1: hna:45의 VD 표기를 같은 문단 꼴 「(추론 — T080 VD-T080-rbac)」로 — 설계 · 계약을 같이 고치고 적용 검증기를 다시 돌려 PASS
+  - 빌드 1 `wf_73a723aa-42b`(12-04): B1 시험 먼저 빨강(AK 113 — 모두 「검사 15 없음」) ∥ B2 블록 R · W · RV · S0 · S1 — 리뷰 고침 10 · 변이 생존 0 → 컨트롤러 판단 BJ-1–BJ-7
+  - 빌드 2 `wf_756060d2-886`(12-04): B1 검사 15 구현(자기검사 475) ∥ B2 블록 P · V(하네스 472/472) — 리뷰 고침 10(막음 1 — 빈 파일 `Get-Content -Raw` = AutomationNull · 모의가 가림) → BJ-8–BJ-11
+  - 빌드 3 `wf_123b80ec-f82`(12-04): Q2 재질문(2026.11.0 GA)으로 멈춤 — 문서 고침 · 2026.8.7 기준 루트 실행 · 블록 README · 런북 §3 초안은 남김(커밋 0)
+  - 차이 조사 `wf_20943c66-9c1`(12-04): 렌더 · 기록값 · 검사 15 실측 ∥ 원문 대조 → 종합 → 반박(고칠 것 9) → 컨트롤러 판단 QJ-1–QJ-8
+  - 보정 r5 `wf_0eeb0932-62b`(12-07): 작성(바뀐 자리 104 · 계약 먼저 4 · 사용자 질문 3) → 검증 A · B(막음 각 1 — 계약 문장의 범위 · 「평문」이 비밀번호 해시에도 걸림) → 고침 30 → 확인(막음 0 · 남은 중 1)
+  - r5b `wf_5db64012-641`: 비상 「공개 경로 닫기」 · QJ-7′ · NIT → 확인 막음 0 · 남은 중 0
+  - 사용자 답 U-7 · U-5 · U-6 → r5c `wf_e17a7385-045`(차례 (나) · UJ-1) → 확인 막음 0 · 남은 중 0
+  - r5d `wf_47de403e-22d` · 확인 `wf_bb689dde-5b3`(첫 확인은 API 529 과부하로 실패해 다시): UJ-2 · NIT → 확인 막음 0 · 남은 중 0 → 컨트롤러 고침 C5d-1–C5d-3(①′ 전)
 - **사용자 결정**
   - (12-03 — 한 번에 하나씩)
     - Q1: 관문을 G2(공개)로 좁힌다. G1 내부 배포는 지금 하고, G2 직전에 Traefik ≥ 3.7.18을 다시 판정한다. 12-06 창까지 K3s v1.36.7이 승격되지 않으면 다시 여쭌다.
-    - Q2: Authentik 2026.8.7. G1 머지는 12-10 04:00 KST 뒤에 한다. 그 전에 새 8.x · GHSA · 2026.11 GA가 나오면 다시 여쭌다.
+    - Q2: Authentik 2026.8.7. G1 머지는 12-10 04:00 KST 뒤에 한다. 그 전에 새 8.x · GHSA · 2026.11 GA가 나오면 다시 여쭌다. (→ 12-04 Q2′로 바뀜)
     - Q3: G1 → G2.
-    - Q4: bootstrap은 data-model 계약 그대로 둔다(secret_key · bootstrap_password · bootstrap_token). 정리는 개발 마무리(T116 · `/finish`)에 한다 — 만료 없는 superuser 토큰 위험을 받아들임.
+    - Q4: bootstrap은 data-model 계약 그대로 둔다(secret_key · bootstrap_password · bootstrap_token). 정리는 개발 마무리(T116 · `/finish`)에 한다 — 만료 없는 superuser 토큰 위험을 받아들임. (→ 12-07 Q4′로 바뀜)
     - Q6: 엣지 Rate Limiting은 G2 뒤 VD-T080-ip를 잰 뒤 정한다.
     - Q7: G2는 G1 점검 직후.
     - Q5 · Q8 · Q9 · Q10 · C1–C14: 권고대로(묶음).
@@ -6164,6 +6172,14 @@ cert-manager는 TXT 조회 **전에** `followCNAMEs`를 돌린다. 그래서 이
       - #15 Q4 범위 확대
       - #16 보존 설정 전 이벤트 365일
       - #17 Q7 대가 범위
+  - (12-04 — Q2 재질문)
+    - Q2′: 2026.11.0으로 바꾼다(권고는 2026.8.7 유지). G1 머지는 2026-12-18 10:00 KST 뒤(공개 시각 가운데 가장 늦은 것 + 14일). 그 전에 2026.11.x 새 패치나 2026.11.0에 해당하는 GHSA가 나오면 다시 여쭌다.
+  - (12-07 — 재확인 · r5 질문, 한 번에 하나씩)
+    - Q4′(재확인 Q-A): bootstrap 정리를 G1 점검 뒤 · G2 전으로 앞당긴다(권고는 그대로) — 공개 `/api/v3` 앞에 bootstrap 토큰이 서는 기간 0.
+    - Q-B: GeoIP(이미지 동봉 DB-IP lite) 받아들임 — 설정 · 계약 변경 0 · SP-2 외부 사용자 전에 다시 본다.
+    - U-7: (나) 토큰 먼저 — 결정 문구 그대로(env · ES 제거 → 토큰 삭제 → akadmin 비밀번호 교체 → Vault 정리 · 권고는 비밀번호 먼저).
+    - U-5: (가) 새 akadmin 비밀번호의 유일 사본은 운영자 비밀번호 관리자(Vault · 클러스터 사본 0).
+    - U-6: (가) G2 직후 Authentik 쪽 측정은 자격 없이(서버 요청 로그 `remote` 분류 — 블록 V `ak-ip`).
 - **컨트롤러 결정**(설계 §0-3 C-1–C-28 · 판정 P-1–P-52) — 주요한 것
   - ES 셋: `authentik-db-owner` · `authentik-secret-key` · `authentik-bootstrap`. bootstrap은 worker env에만 둔다.
   - 검사 15 AK(15.0–15.13)
@@ -6180,17 +6196,30 @@ cert-manager는 TXT 조회 **전에** `followCNAMEs`를 돌린다. 그래서 이
     - OOBE 선점 신호는 akadmin `login` 수다(운영자 첫 UI 로그인 전만).
   - attestation 필수: 서명 주체 · source-ref 고정 · `--deny-self-hosted-runners`
   - Q4 정리 순서 고정(설계 §5-2) + 복원 주의(DB · Vault · K3s 번들 ≈ 90일)
+  - (12-04–12-07 — 주요한 것)
+    - QJ-1: 검사 15 기록값에 2026.11.0 행을 더하고 2026.8.7 행 · 픽스처는 시험용으로 남긴다 — 판 내림 PR 금지
+    - QJ-2: 블록 V의 2026.8.7 「건너뜀」 문구는 2026.11.0에서 조용히 통과한다(fail-open) → 11.0 문구로(하네스 빨강 먼저)
+    - QJ-7′: `/api/v3/admin/system/`은 요청 헤더(토큰 포함)를 응답에 되돌려 준다 → 어떤 블록도 부르지 않는다 · JIT · TLS는 운영자 psql(L10)
+    - C5-1: 비상 「공개 경로 닫기」 = Cloudflare WAF 차단 먼저(Ingress 삭제는 selfHeal이 되살린다) → 계약 줄 `g1` → 제거 PR 머지 뒤 삭제
+    - UJ-1 · UJ-2: 토큰 먼저(U-7 (나)) 안에서 기계 확인 — 토큰 삭제 직전 akadmin 세션 일괄 삭제 · 교체 확인은 운영자 psql(토큰 0) · 새 값 확인은 바꾼 창을 연 채 사생활 창에서
+    - 정리 = T080 안 LX0–LX11(G1 점검 뒤 · G2 전 — gitops PR-D(`AK_BOOTSTRAP_PHASE` none) · 블록 X · X2 · 설계 §5-2 · D9)
 - **조건부 질문**(생길 때만): U-2 첫 기동이 startupProbe를 넘김 · U-3 S1 PATCH 거부 · U-4 VD-T080-ip (나).
-- **이어받는 대기 목록**: T080 bootstrap 정리(Q4) — T116 · `/finish` 전 · 순서 = t080 §5-2(설계 C-23).
-- **빌드 순서**(설계 D8 · D13)
-  1. 커밋 ①
-  2. B1 gitops PR-A(worktree `gitops-a` · 조각 ⓪–④ · 15 AK 시험 먼저) ∥ B2 블록 · 하네스 → 커밋 ②
-  3. 운영자 블록 R · W(L2–L5) → PR-A 머지(운영자 · 12-10 04:00 KST 뒤)
-  4. V · S0 · S1(L9)
-  5. 커밋 ②′ → PR-B(G2 — D10 관문) · PR-C
-  6. P · V ip(L16) → Q6
-  7. 커밋 ③ · tick
+- **이어받는 대기 목록**: T080 복원 주의(정리 이전 DB · Vault · K3s 번들을 복원하면 bootstrap 토큰 · 옛 akadmin 비밀번호 해시 · ES · Secret이 되살아난다 — 정리일 + ≈ 90일까지 조건부 · 빈 DB 갈래(기한 없음)) — T116 · T106 · T114 런북 줄 · 절차 = t080 §5-2 7(설계 C-23 · T080 보정 2026-12-07 — 사용자 결정 2026-12-07 Q4′로 정리 자체는 T080 안 G2 전(LX)으로 옮겼다 · 이전 줄 「T080 bootstrap 정리(Q4) — T116 · `/finish` 전 · 순서 = t080 §5-2(설계 C-23)」).
+- **빌드 순서**(설계 D8 · D13 · 12-07 보정)
+  1. 커밋 ① → 빌드 1–3(빌드 3은 Q2′로 멈춤) → 커밋 ①′(설계 r5 · 계약 선적용 ⑨ ⑩ ⑪)
+  2. 다시 빌드: B1 gitops PR-A(2026.11.0 판 · 조각 ④ 다시) ∥ B2 블록 아홉 · 하네스 · README · 런북 §3 → 마지막 리뷰 → 커밋 ②
+  3. 운영자 블록 R · W(L2–L5) → PR-A 머지(운영자 · 2026-12-18 10:00 KST 뒤 · C-13 ② 12-06 창 사후 확인 뒤)
+  4. V · S0 · S1(L8–L9) · L10 psql · (L11)
+  5. 커밋 ②-D(계약 ⑫ — bootstrap 단계 `none`) → B5 PR-D → 정리 LX0–LX11
+  6. 커밋 ②′ → B4 PR-B(G2 — D10 관문 · 정리 끝) · PR-C
+  7. P `probe` · V `ak-ip`(L16) → Q6
+  8. 커밋 ③ · tick
 - **커밋 ①**(12-03): `t080-design.md`(1,771줄 · sha256 `3c1e5075…`) + 이 머리 + 계약 선적용
   - gr `+2 −0`: 허용 목록 행 :309 · 「(T080)」 줄 :284
   - hna `+2 −2`: :25 · :45
   - np `+1 −1`: :112 용도 칸
+- **커밋 ①′**(12-07): `t080-design.md`(①′ 판 2,261줄 · sha256 `82a07cb1…`) + 이 머리 보정 + 계약 선적용(설계 §4-2 ⑨ ⑩ ⑪ — 초안 대조기 세 꼴 PASS · 적용 뒤 되돌리면 HEAD와 바이트 같음)
+  - gr `+1 −1`: 「(T080)」 줄 :284(bootstrap 단계의 기한)
+  - hna `+1 −1`: :45(토큰 · 첫 비밀번호는 G1에서만 · 공개 기간 0 · 정리 이전 사본)
+  - dm `+1 −1`: :159(`kv/platform/authentik` bootstrap 두 키의 수명)
+  - bn: 대기 목록 줄(복원 주의) + 이 머리

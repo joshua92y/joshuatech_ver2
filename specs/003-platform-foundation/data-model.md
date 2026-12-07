@@ -156,7 +156,7 @@ CREATE POLICY tenant_isolation ON <t>
 | `kv/platform/cloudflare/dns-token` | `token` | `vault-platform` | cert-manager |
 | `kv/platform/cloudflare/tunnel` | `token` | `vault-platform` | cloudflared |
 | `kv/platform/grafana-cloud` | `metrics_url`, `logs_url`, `traces_url`, `token` | `vault-platform` | Alloy(`monitoring`) |
-| `kv/platform/authentik` | `secret_key`, `bootstrap_password`, `bootstrap_token` | `vault-platform` | Authentik |
+| `kv/platform/authentik` | `secret_key`, `bootstrap_password`, `bootstrap_token` — bootstrap 둘은 T080 G1(공개 경로 0)에서만 쓰고(bootstrap · G1 관리 설정 · 점검 · 정리) G2 전에 지운다(worker env · ExternalSecret `authentik-bootstrap` 제거 → Authentik 토큰 삭제 · akadmin 비밀번호 교체 → 두 키를 뺀 새 판 · 옛 판 destroy) — 정리 뒤 키는 `secret_key`뿐이다(T080 보정 2026-12-07 — 사용자 결정 2026-12-07(`design/t080-design.md` §0-1 Q4′)) | `vault-platform` | Authentik |
 | `kv/platform/authentik/sources/github` · `kv/platform/authentik/sources/google` | `client_id`, `client_secret` | `vault-platform` | Authentik 소셜 로그인 소스 blueprint(env 무관, 앱 1개) |
 | `kv/platform/authentik/e2e` | `password`, `totp_seed`(로컬 사용자 `e2e@joshuatech.dev`) | `vault-platform`(blueprint) · Vault role **`e2e-reader`**(tester) | Authentik blueprint가 사용자 생성에, tester(Playwright)가 로그인에 쓴다. tester는 실행 시 env로만 받고 파일에 저장하지 않는다; storageState는 `e2e/.auth/`(gitignore, 실행 후 삭제) |
 | `kv/platform/db/authentik/owner` · `kv/platform/db/openfga/owner` | `username`, `password`, `url` | `vault-platform` | CNPG `DatabaseRole` passwordSecret(`data` ns) · Authentik/OpenFGA Deployment(`identity` ns) |
