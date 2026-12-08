@@ -197,6 +197,12 @@ Check 'gitops-base-sync' ($c -eq 0 -and $o -match '(?m)^\d+ passed, 0 failed\r?$
 $m = [regex]::Match($o, '(?m)^(\d+) skipped\b')
 if ($m.Success -and [int]$m.Groups[1].Value -gt 0) { Write-Host "NOTE gitops-base-sync -- $($m.Groups[1].Value) pod(s) skipped: sibling clone ../platform-gitops not found (see SKIP lines above)" }
 
+# 1b8. ci-authz-model (T082) — OpenFGA CI 잡과 모델 시험의 정적 검사. 종료 코드와 성공 요약을 함께 확인한다.
+$o = pwsh -NoProfile -ExecutionPolicy Bypass -File tests/scripts/ci-authz-model.tests.ps1 2>&1 | Out-String
+$c = $LASTEXITCODE
+Write-Host ($o.TrimEnd())
+Check 'ci-authz-model' ($c -eq 0 -and $o -match '(?m)^\d+ passed, 0 failed\r?$') "exit=$c; see ci-authz-model test output above"
+
 # 1c. specs index freshness — 이 검사는 낡은 인덱스를 발견하면 specs/README.md를 갱신하는 부작용이 있다(FAIL이면 diff를 검토하고 커밋한다)
 $o = pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/update-specs-index.ps1 2>&1 | Out-String
 Check 'specs-index-fresh' ($LASTEXITCODE -eq 0 -and $o -match '\(unchanged\)') ("exit=$LASTEXITCODE; $($o.Trim()) -- if stale: README was regenerated now, review and commit specs/README.md; if error: fix the spec header and rerun")
@@ -319,6 +325,12 @@ $o = pwsh -NoProfile -ExecutionPolicy Bypass -File tests/docs/restore-drill.test
 $c = $LASTEXITCODE
 Write-Host ($o.TrimEnd())
 Check 'restore-drill' ($c -eq 0 -and $o -match '(?m)^\d+ passed, 0 failed\r?$') "exit=$c; see restore-drill test output above"
+
+# 1o. openfga-stores (T082) — 실물 캡처를 재생해 store 및 모델의 판정과 멱등 쓰기를 검사한다.
+$o = pwsh -NoProfile -ExecutionPolicy Bypass -File tests/infra/openfga-stores.tests.ps1 2>&1 | Out-String
+$c = $LASTEXITCODE
+Write-Host ($o.TrimEnd())
+Check 'openfga-stores' ($c -eq 0 -and $o -match '(?m)^\d+ passed, 0 failed\r?$') "exit=$c; see openfga-stores harness output above"
 
 # 2. CLAUDE.md <= 200 lines
 $n = if (Test-Path CLAUDE.md) { (Get-Content CLAUDE.md).Count } else { -1 }

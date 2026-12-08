@@ -315,7 +315,19 @@ tofu -chdir=D:/code/joshuatech_ver2/infra/vault plan          # 기대: No chang
   - `kv/{env}/openfga/store_id` · `kv/{env}/openfga/preshared` → v1 sentinel 그대로(면제 · 교체는 T082).
   - 게이트 1 = O-3 dev `gate=PASS 21/21` · prod `gate=PASS 23/23`.
   - 남은 sentinel 키(env마다 5) = 면제 셋(`api_token` · `openfga/store_id` · `openfga/preshared`) + 판정 밖 `client_id` · `client_secret` — 아래 불변식 그대로다.
-- **불변식: 면제 셋 밖 sentinel 0 = consumer 활성화 전제**(T075 보정 2026-11-17 — 이전 문구 「sentinel 잔존 0」). 면제 셋 = `api_token` · `openfga/store_id` · `openfga/preshared`다(게이트 2 면제 + overlay ConfigMap `JT_PLACEHOLDER_EXEMPT`). `client_id` · `client_secret`은 pod에 매핑하지 않아 판정 밖이다. `kv/{env}/openfga/preshared`를 `kv/platform/openfga/preshared`와 같은 값으로 바꾸는 것은 T082다(US6에서 바꾸지 않는다 — 이전 문구 「US6에서 … 교체」). 회전은 둘을 함께 한다.
+- **불변식: 면제 셋 밖 sentinel 0 = consumer 활성화 전제**(T075 보정 2026-11-17 — 이전 문구 「sentinel 잔존 0」). 면제 셋 = `api_token` · `openfga/store_id` · `openfga/preshared`다(게이트 2 면제 + overlay ConfigMap `JT_PLACEHOLDER_EXEMPT`). `client_id` · `client_secret`은 pod에 매핑하지 않아 판정 밖이다. `kv/{env}/openfga/preshared`를 `kv/platform/openfga/preshared`와 같은 값으로 바꾸는 것은 T082다(US6에서 바꾸지 않는다 — 이전 문구 「US6에서 … 교체」). 회전은 둘을 함께 한다. (T082 보정 2026-12-08 — L6 PR-2 머지 뒤 면제 셋은 `api_token` 하나로 줄어든다. OpenFGA 두 경로의 교체는 R′ `post` 게이트로 판정한다.)
+- **T082 OpenFGA 교체 절차**(T082 보정 2026-12-08 · [bootstrap §3 T082](bootstrap.md) L1 · L4–L6, [data-model §8](../../specs/003-platform-foundation/data-model.md)). 운영자는 다음 순서로 진행한다.
+  1. L1에서 R′ `pre`로 DB owner와 dev · prod 네 경로의 v1 sentinel을 확인한다. `kv/platform/openfga/preshared`가 없으면 W′1에서 `seed`를 승인한다. 블록이 CSPRNG 32바이트를 패딩 없는 43자 base64url로 변환해 `key`로 한 번 쓴다(CAS 0 · JSON stdin). R′ `pre`가 유효한 platform 키를 확인한 뒤 서버를 배포한다.
+  2. L4의 S0 `post`에서 생성 · 쓰기 계획이 모두 0이면 L5의 **W′2**로 교체한다. 블록이 Vault의 platform 키를 메모리로 읽고 env 네 경로가 v1 sentinel인지 확인한 뒤 OpenFGA `status`로 `jt-dev` · `jt-prod`의 ID를 다시 읽는다. `write` 정지점에서 승인하면 각 env의 `store_id`에는 해당 store ID를, `preshared`의 `key`에는 같은 platform 키를 JSON stdin과 경로별 현재 판 CAS로 쓴다. 네 경로 모두 v2 되읽기가 일치해야 한다. 일부 쓰기나 불일치가 있으면 중단하고 운영자가 경로별 판을 확인한다.
+  3. 교체 게이트는 **R′ `post`**다. 두 store ID가 서로 다른 26자 ULID이고 platform · dev · prod의 preshared 해시가 같으며 네 경로의 sentinel이 0이면 `r1fga post gate=PASS n/n`을 확인한다. V `post`로 두 환경의 반영을 본 뒤에만 L6의 PR-2로 OpenFGA 둘을 면제에서 거둔다. 이후 키 회전은 platform과 env 사본 둘을 같은 창에서 함께 바꾼다.
+
+  **T082 실행 기록**은 라이브 뒤 커밋 ③에서 채운다. 값과 해시는 기록하지 않는다.
+
+  | 확인 항목 | 시각 | 판정 끝 줄 |
+  |---|---|---|
+  | W′2 네 경로 되읽기 | | |
+  | R′ `post` 교체 게이트 | | |
+
 - 실값 투입 형식(T075 보정 2026-11-17 — 이전 문구 「키당 1회 호출 또는 JSON stdin」): 비밀은 JSON stdin으로만 넣는다(`… | vault kv put "-cas=<n>" <path> -`). `key=-` 다중 사용 금지(stdin은 한 키만 받는다 → 나머지가 빈 값). 실값을 명령줄 리터럴로 적지 않는다. 비밀이 아닌 계약 값(`jwks_url` · `issuer`)만 `vault kv patch "-cas=<n>" <path> issuer=<값> jwks_url=<값>`을 허용한다. 일부 키만 바꿀 때는 `kv patch`를 쓴다(`kv put`은 경로를 통째로 바꾼다).
 - **게이트 1(운영자 — 실값 주입 뒤·consumer 활성화 전, 실행은 T075·T081)**: 토큰 = T084 뒤 OIDC admin, 그 전 root(e2e-reader 정책은 `kv/data/platform/authentik/e2e` · `kv/data/platform/access/tester-m2m` 두 줄뿐이라 8경로를 읽을 수 없다 — T076 보정 2026-11-20 · 이전 문구 「`kv/data/platform/authentik/e2e` 1줄이라」).
   - (T075 보정 2026-11-17) **게이트 1은 키 단위다.** 정본 블록 = T075 O-3(`specs/003-platform-foundation/design/t075-blocks/` — T075 조각 ④에서 생긴다). PASS 조건:

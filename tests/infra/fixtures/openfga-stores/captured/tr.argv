@@ -1,0 +1,6 @@
+model
+transform
+--input-format
+json
+--file
+tr.json

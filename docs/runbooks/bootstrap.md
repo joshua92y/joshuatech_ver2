@@ -1419,6 +1419,35 @@ Certificate의 `spec.secretName`이 전이 전용 이름 `wildcard-joshuatech-de
   Remove-Item "$env:USERPROFILE\.cloudflared\*-token*" -ErrorAction SilentlyContinue
   ```
 
+### T082 — OpenFGA 배포 · 환경별 store와 모델 적용 · Vault 사본 교체 (T082 보정 2026-12-08)
+
+이 절은 커밋 ②의 운영 절차다. 표의 출력은 각 단계에서 **기대하는 결과**다. 라이브를 마친 뒤 **커밋 ③에서 실행 기록을 채운다**. 블록 원본은 `specs/003-platform-foundation/design/t082-blocks/`, 단계와 합격선은 [T082 설계 D12 · §1-4](../../specs/003-platform-foundation/design/t082-design.md)에 있다.
+
+| 창 | 누가 · 용도 | 열어 두는 동안 |
+|---|---|---|
+| C | 운영자는 새 창 C에서 `$kc = "$env:USERPROFILE\.kube\joshuatech-admin.yaml"`로 관리자 경로를 지정하고 `$env:KUBECONFIG = $kc`를 설정한다. `kubectl config current-context`의 출력이 `default`일 때만 `kubectl -n identity port-forward --address 127.0.0.1 svc/openfga <port>:8080`을 실행한다. | L4부터 W′2가 끝날 때까지. `<port>`는 빈 로컬 포트 번호로 바꾼다. 창 D의 `JT_FGA_PF_PORT`에도 같은 번호를 준다. |
+| C′ | 운영자가 관리자 kubeconfig로 Vault 연결. 새 창 C′에서도 창 C와 같이 `$kc = "$env:USERPROFILE\.kube\joshuatech-admin.yaml"` · `$env:KUBECONFIG = $kc` · `kubectl config current-context` = `default` 확인 뒤 `kubectl -n vault port-forward --address 127.0.0.1 svc/vault 18200:8200` | L1과 L4–L5의 운영자 블록. 창 D에서 쓰는 `VAULT_ADDR`는 `http://127.0.0.1:18200`이다. |
+| D | 운영자가 블록마다 새 PowerShell 창을 열고 [Vault 창 시작 체크리스트](vault-unseal.md)를 확인한다. `pwsh -NoProfile -File '<검토한 체크아웃의 블록 디렉터리>/<파일명>'`으로 실행한다. | R′ · W′1 · S0 · S1 · W′2는 각각 가려진 입력에서 root 토큰을 받는다. S0 · S1 · W′2에는 운영자 워크스테이션의 실행 파일 절대 경로를 `JT_FGA_BIN` · `JT_JQ_BIN` · `JT_BASH`로 준다. |
+
+V(`v1-fga-observe.ps1`)는 컨트롤러가 agent-view kubeconfig로 실행한다. R′ · S0 · V의 모드는 각각 `JT_R1FGA_MODE` · `JT_S0FGA_MODE` · `JT_V1FGA_MODE`로 정한다. 다음 단계로 넘어가기 전에 끝 줄을 확인한다. `WAIT`면 같은 관찰을 다시 하고, `FAIL` · `STOP`이면 해당 단계에서 멈춘다.
+
+| 단계 | 블록과 사람의 정지점 | 다음 단계에 필요한 결과 |
+|---|---|---|
+| L1 · PR-1 머지 전 | R′(`r1-fga-kv-judge.ps1`) `pre`로 DB owner와 env 네 경로의 v1 sentinel을 확인한다. platform 키가 없을 때만 W′1(`w1-fga-preshared-seed.ps1`)의 `seed`에서 승인한다. 다시 R′ `pre`를 실행한다. | 처음 `preshared=absent`면 W′1의 v1 되읽기 일치, 이미 유효한 키가 있으면 `w1fga=SKIP present`. 마지막에 `preshared=present(43) owner=ok env=sentinel4`. |
+| L2 · 머지 승인 | PR-A 머지 · PR-1 CI 통과 뒤 컨트롤러가 차트 인덱스 · 릴리스 · GHSA를 재확인한다. Q1 재결정 조건에 해당하면 멈춘다. 운영자는 설계 C-16대로 고정 digest의 서버와 operator 서명을 각각 검증한다(정확한 인증서 주체 · 발급자, operator 워크플로 SHA). | 서명 둘 통과, render-diff가 `platform/openfga` 9개와 `platform/policies` 1개 추가 및 관련 주석뿐이고, L1 끝 줄이 있을 때 사용자에게 PR-1 머지 승인을 받는다. |
+| L3 · 배포 관찰 | PR-1 머지 시각(UTC RFC 3339)을 `JT_V1FGA_SINCE`로 주고 V `deploy`를 실행한다. ES 둘 · Deployment 둘 · 마이그레이션 상태와 `identity`에 `allow-kube-api`가 생겼는지 확인한다. 이 정책의 허용 대상은 `openfga-operator` 파드뿐이다(정확한 정책 판정은 `np-set-4b`). | `v1fga deploy PASS`. Argo Synced/Healthy, 서버 Ready, Deployment 조건 `MigrationFailed`가 없거나 False. `openfga-migration-status`의 controller 소유자 UID · 라벨 · 서버 버전 · trigger가 일치해야 한다. |
+| L4 · store와 모델 | 창 C를 열고 S0(`s0-fga-status.ps1`) `pre`로 계획을 읽는다. 운영자가 끝 줄의 `plan=` 값을 확인해 `JT_S1FGA_PLAN`에 옮긴다. S1(`s1-fga-apply.ps1`)이 계획을 다시 읽어 같을 때만 `apply`를 승인한다. 마지막에 S0 `post`를 실행한다. | S1 두 번째 적용 `changes this run: 0`, S0 `post`에서 `plan=create:0,write:0 stores=jt-dev,jt-prod`. 계획이 달라졌으면 S0 `pre`부터 다시 확인한다. |
+| L5 · env 네 경로 교체 | W′2(`w2-fga-env-copies.ps1`)가 v1 sentinel과 두 store ID를 확인하면 `write`에서 승인한다. R′ `post`로 Vault를 판정하고, V `post`로 ESO 갱신(주기 5분)과 Reloader 롤아웃을 관찰한다. | `w2fga=PASS 4/4 readback=match store_id=2 preshared=2` → `r1fga post gate=PASS n/n` → `v1fga post PASS`. dev · prod identity-admin이 모두 Ready여야 한다. |
+| L6 · 면제 축소 | 커밋 ②-P2와 PR-2 CI 통과 뒤 운영자가 `production` Environment 관문과 머지를 승인한다. 머지 뒤 V `exempt`를 실행한다. | `v1fga exempt PASS`. dev · prod 모두 `JT_PLACEHOLDER_EXEMPT`에는 `AUTHENTIK_API_TOKEN`만 남고 재기동한 파드가 Ready여야 한다. |
+| L7 · T078 확인 | 컨트롤러가 agent-view로 `tests/platform/identity.tests.ps1`를 실행한다. | FGA 네 항목은 검사 Job 렌더를 기다리는 `[gate] T085`, 나머지 판정은 종전과 같다. |
+
+**중단과 되돌리기**
+
+- L3에서 ES가 `SecretSyncedError`이면 R′로 시드 상태부터 확인한다. 누락분을 시드해 R′ `pre`를 통과한 뒤 운영자가 수동 Sync한다. Job · 상태 ConfigMap이 모두 없으면 머지 시각부터 15분까지 V로 관찰하고, 기한이 지나면 operator 로그와 NetworkPolicy · RBAC를 확인한다. Job이 미완료이고 생성 뒤 10분이 지나도 Ready 파드가 0개이면 `FailedCreate` · 이미지 · 스케줄 상태를 확인한다. `MigrationFailed=True`이면 Job 로그 · DB · CA를 점검한다. 원인을 고친 뒤 operator의 재시도(60초)와 V `deploy` 결과를 확인한다.
+- L5에서 쓰기가 일부만 확인되거나 되읽기가 다르면 경로별 판과 상태를 확인하고 멈춘다. 운영자가 확인된 경로의 이전 판으로 되돌릴지 결정한다. R′ `post`와 V `post`가 모두 통과할 때까지 두 overlay의 기존 OpenFGA 면제를 유지한다.
+- 서버를 긴급 정지해야 하면 운영자가 Argo 자동 동기화를 먼저 멈춘 뒤 `kubectl --kubeconfig $kc -n identity scale deploy openfga --replicas=0`을 실행한다(selfHeal이 켜져 있으면 1로 복원된다). 배포를 철회할 때는 GitOps 되돌리기 뒤 `prune: false`로 남은 리소스를 gitops `platform/openfga/README.md` §5 순서로 정리한다. DB `openfga`는 보존한다.
+- 운영자 블록이 끝나면 창 D를 닫는다. L5에서 마지막 쓰임이 끝난 창 C · C′는 Ctrl+C로 종료하고 [Vault 창 종료 체크리스트](vault-unseal.md)를 따른다.
+
 ## §4 Vault init·시크릿 시드
 
 **T044 실행 요약(2026-09-17 — 상세·시각·사고 기록은 §3 T044 절, 절차 정본은 `docs/runbooks/vault-unseal.md`)**: Vault 초기화 11:09:13 KST(재초기화 1회 포함 — 1차 init 산출물 유실 사고는 §3) · 감사 장치 `file/`(stdout) 11:11 KST · `infra/vault` apply 15(kv v2 `kv` · auth `kubernetes` · 정책 6 · role 6) · **US6 플레이스홀더 8경로** 투입 **11:19:26 KST**: `kv/dev/authentik/identity-admin` · `kv/prod/authentik/identity-admin`(client_id·client_secret·jwks_url·issuer·api_token) · `kv/dev/authentik/webhooks/identity-admin` · `kv/prod/authentik/webhooks/identity-admin`(secret) · `kv/dev/openfga/store_id` · `kv/prod/openfga/store_id`(store_id) · `kv/dev/openfga/preshared` · `kv/prod/openfga/preshared`(key) — 값은 전부 단일 sentinel **`PLACEHOLDER-T044-SENTINEL`**(credential 아님, 설계 D8′; `kv/{env}/authentik/web-bff`·`kv/{env}/access/web-bff`는 Workers 전용이라 제외). **불변식**: sentinel 잔존 0 = consumer 활성화 전제(게이트 1 = 런북 §4 블록 `vault kv get` × 8 → `PLACEHOLDER-` 0행, 실행은 T075·T081; 게이트 2 = django-pod 설정 검증기 fail-closed + T077 단언) · `kv/{env}/openfga/preshared`는 US6에서 `kv/platform/openfga/preshared`와 같은 값으로 교체하고 회전은 둘을 함께. (**T075 보정 2026-11-17** — 지금 불변식은 vault-unseal §US6(면제 셋 · 판정 밖 키 말고는 sentinel 0). 두 묶음은 다르다(리뷰 KA-13): **면제 셋**(`JT_PLACEHOLDER_EXEMPT` — sentinel 그대로가 기대값) = `authentik/identity-admin`의 `api_token` · `openfga/store_id`의 `store_id` · `openfga/preshared`의 `key` · **판정 밖**(소비 매핑 없음 — 면제 셋에 넣지 않는다 · T075 시점은 sentinel 그대로) = `authentik/identity-admin`의 `client_id` · `client_secret`. 게이트 1은 키 단위(§4 T075 O-3 — `gate=PASS n/n`) · `preshared` 교체는 US6이 아니라 T082.) **root 토큰 revoke 보류**(D4): T045 시드도 root로 하되 revoke하지 않는다 — revoke = T084 OIDC `admin` 실증 + `vault-break-glass` quorum 드릴 **뒤**(§0 토큰 표 ⑥ "부트스트랩 직후 revoke"는 이 결정으로 정정 대상, ADR 0011 예정). 실값 시드(T045)는 이하에 추가.
@@ -2103,7 +2132,7 @@ Certificate의 `spec.secretName`이 전이 전용 이름 `wildcard-joshuatech-de
   | `kv/<env>/authentik/webhooks/identity-admin` | sentinel | `secret` = CSPRNG 32바이트 → base64url 43자로 덮어쓴다 · HMAC 키 = 그 43자 문자열의 ASCII 바이트(디코드하지 않는다 · 끝 줄바꿈 없음) · dev ≠ prod · US4(T081)에서도 바꾸지 않는다 | `vault kv put "-cas=<n>" <경로> -`(JSON stdin) |
   | `kv/<env>/django/identity-admin` | 없음 | `secret_key` = CSPRNG 48바이트 → base64url 64자(W009) · dev ≠ prod | `-cas=0` JSON stdin |
   | `kv/<env>/sentry/identity-admin` | 없음 | `{"dsn": ""}` — Sentry 끔(경로가 없으면 `identity-admin-env`가 `SecretSyncedError`) · 실값은 T100 | `-cas=0` JSON stdin |
-  | `kv/<env>/openfga/store_id` · `…/preshared` | sentinel | 그대로(면제 셋 · 교체는 T082) | — |
+  | `kv/<env>/openfga/store_id` · `…/preshared` | T075에서 v1 sentinel | T075에서는 보존한다. §3 T082 L5에서 W′2로 네 경로를 교체하고 R′ `post`로 판정한다(T082 보정 2026-12-08 — 이전 문구 「그대로(면제 셋 · 교체는 T082)」). 교체 완료 표기는 라이브 뒤 커밋 ③에서 채운다. | T082 W′2의 현재 판 CAS · JSON stdin |
 
 - **실행 · 기대 출력**(값 · 해시 · 토큰은 어디에도 나오지 않는다 — 하네스 화면 출력에서 `INFO` · `OK Vault` 줄만 실물 모양으로 바꿨다):
   1. **O-2**(L3): `pwsh -NoProfile -File D:\code\joshuatech_ver2\specs\003-platform-foundation\design\t075-blocks\o2-kv-judge.ps1` → 정지점 root 토큰. 기대(W-2 전):

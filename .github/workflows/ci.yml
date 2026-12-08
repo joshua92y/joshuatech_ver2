@@ -624,3 +624,57 @@ jobs:
       # 빼는 변경이 시험 0개의 빈 통과가 되지 않게 한다(머리 주석의 한계 — 시험 실행 경로)
       - name: 스키마 · 검사기 테스트(vitest)
         run: pnpm --filter @jt/events --fail-if-no-match test
+
+  authz-model:
+    # T082 — OpenFGA 인가 모델 검사(packages/authz): fga CLI v0.9.0(linux_arm64 · sha256 대조) → model validate(종료 코드 + .is_valid) →
+    # model test(packages/authz/model.fga.yaml — 같은 디렉터리의 model_file). 저장소 코드를 실행하지 않고 토큰을 쓰지 않는다.
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 10
+    env:
+      # fga 0.9.0 linux_arm64 릴리스 자산의 sha256 — 릴리스 checksums.txt 값. 버전과 sha256은 함께 바꾼다(GHSA-6mmf: < 0.9.0 금지)
+      FGA_VERSION: 0.9.0
+      FGA_SHA256: 3f46537538e708ed416e797ec8fe902f3fc940b5279eb1b94dbb0200dca967e5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: fga 설치(버전 고정 + sha256 대조)
+        run: |
+          set -euo pipefail
+          bin="$RUNNER_TEMP/bin"
+          dl="$RUNNER_TEMP/dl"
+          mkdir -p "$bin" "$dl"
+          # fetch <url> <파일 이름> <sha256> — 받은 파일을 sha256으로 대조한다. 맞지 않으면 실패(풀지도 설치하지도 않는다)
+          fetch() {
+            if [[ ! $3 =~ ^[0-9a-f]{64}$ ]]; then
+              printf '::error::%s: sha256 값의 형식이 틀렸다: %q\n' "$2" "$3"
+              return 1
+            fi
+            # 멈춘 내려받기가 job 제한 시간까지 붙잡지 않게 시간 한도를 둔다. --proto · --proto-redir: 리다이렉트(릴리스 자산은
+            # objects.githubusercontent.com으로 302)까지 https만 허용한다 — gitops validate.yml의 fetch()와 이 두 옵션만 다르다
+            curl -fsSL --proto '=https' --proto-redir '=https' --retry 3 --connect-timeout 10 --max-time 120 -o "$dl/$2" "$1"
+            printf '%s  %s\n' "$3" "$dl/$2" | sha256sum -c -
+          }
+          fetch "https://github.com/openfga/cli/releases/download/v${FGA_VERSION}/fga_${FGA_VERSION}_linux_arm64.tar.gz" fga.tar.gz "$FGA_SHA256"
+          tar -xzf "$dl/fga.tar.gz" -C "$bin" fga
+          chmod 0755 "$bin/fga"
+          # VD-T082-3에서 확인한 릴리스 버전 · 커밋 · 빌드 시각을 대조한다.
+          got=$("$bin/fga" version)
+          expected=$(printf 'fga version v`%s` (commit: `4b10e119c40a02dac0a665c9f8516b2ea3a36291`, date: `2026-11-12T14:47:14Z`)' "$FGA_VERSION")
+          if [[ $got != "$expected" ]]; then
+            printf '::error::fga 버전 불일치: 실제 %q · 기대 %s\n' "$got" "$expected"
+            exit 1
+          fi
+          printf '  %-12s %s\n' fga "$got"
+      - name: 모델 validate
+        run: |
+          set -euo pipefail
+          fga="$RUNNER_TEMP/bin/fga"
+          out=$("$fga" model validate --file packages/authz/model.fga)
+          printf '%s\n' "$out"
+          jq -e '.is_valid == true' <<<"$out" >/dev/null
+      - name: 모델 test
+        run: |
+          set -euo pipefail
+          fga="$RUNNER_TEMP/bin/fga"
+          "$fga" model test --tests packages/authz/model.fga.yaml

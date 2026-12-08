@@ -74,8 +74,8 @@
 #     [product](조사 — [gate] 아님). 5xx는 [env] origin(빨강 증거 아님). 공개 200은 미디어 타입(application/json) + 구조 키를 함께 본다 — text/html 200 ·
 #     JSON 배열 루트 · 키 없음 · 빈 문자열은 FAIL. 3xx는 따라가지 않고 FAIL([product], Location은 안전 꼴).
 #   - acc-1: ing-1을 읽지 못했으면(게이트 · 조회 실패) [env] — origin route unknown. ing-1 FAIL(Ingress 없음)이면 [gate] — 엣지 응답만으로는 빈 PASS다.
-#   - fga: Job 없음 → [gate](T082 + 렌더). Job은 있는데 문제가 「$FgaPendingIds 가운데 RESULT 줄이 없는 id」뿐이면 [gate] until T082. 그 밖의 문제는
-#     [product]. Job 조회 · 로그 조회 실패는 [env]. T082가 Job에 새 id를 더하면 $FgaPendingIds = @()로 비운다(data.tests.ps1 $jobPendingIds 선례).
+#   - fga: Job이 없으면 [gate](T085 렌더). Job이 있으면 T082의 새 id 넷이 모두 필수다. RESULT 누락을 포함한 로그 계약 위반은 [product],
+#     Job 조회 · 로그 조회 실패는 [env]다.
 #   - 교환 판정(라이브 미호출): aud = identity-admin(문자열 또는 원소 하나 배열) · tenant_id 정규 소문자 uuid · exp − iat = 300 · $Vd1Option 'B'(기본)면 act 유무
 #     무관 · 'A'면 act.sub = web-bff client($ExchangeActSub — 추론, VD-1이 A로 확정되면 T081이 실측 값으로) · iss는 INFO. 거부 = 400 · error = invalid_target.
 #
@@ -129,7 +129,7 @@ $IdentityNs = 'identity'
 $AssertJobNs = 'jt-dev'
 $AssertJobName = 'authz-assert'
 $FgaIds = @('check-member-allowed', 'check-owner-allowed', 'cross-tenant-member-false', 'cross-tenant-owner-false')
-$FgaPendingIds = @($FgaIds)   # T082가 Job에 넷을 더하기 전 — T082가 비운다(머리 주석 「판정 세부」)
+$FgaPendingIds = @()   # T082부터 Job의 네 RESULT가 모두 필수다.
 $FgaPendingNote = 'the Job does not emit this check id yet -- T082 adds the four check ids to the authz-assert Job'
 $Traefik404Sha256 = 'b16e15764b8bc06c5c3f9f19bc8b99fa48e7894aa5a6ccdad65da49bbf564793'   # '404 page not found' + LF (t076-design.md D10)
 $Traefik404ContentType = 'text/plain; charset=utf-8'

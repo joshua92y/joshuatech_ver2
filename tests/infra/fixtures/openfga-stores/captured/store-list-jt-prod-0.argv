@@ -1,0 +1,6 @@
+store
+list
+--name
+jt-prod
+--max-pages
+20

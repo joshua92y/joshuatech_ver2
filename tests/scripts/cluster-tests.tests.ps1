@@ -1,4 +1,4 @@
-# tests/platform/cluster.tests.ps1 하네스 단위 테스트(T049 — argo-4 범위 분리 · 배포 게이트 · 조회 오류 사유 · np-2 문구 · T059 — argo-5 · T075 — argo-3 허용 목록).
+# tests/platform/cluster.tests.ps1 하네스 단위 테스트(T049 — argo-4 · np-2, T059 — argo-5, T075 — argo-3, T082 — np-set-4 · 4b · 5 및 런북 문구).
 # Run: pwsh -NoProfile -File tests/scripts/cluster-tests.tests.ps1
 # Exit 0 = all pass, 1 = failures. 외부 테스트 프레임워크 없음(tests/scripts/reboot-tests.tests.ps1과 같은 구조).
 # 배치 이유: 러너 tests/platform/run-platform-tests.ps1은 자기 폴더의 *.tests.ps1을 발견·실행하므로 이 파일은 tests/scripts/에 둔다
@@ -41,13 +41,16 @@
 #   "모든 호출이 --kubeconfig로 픽스처를 명시" · "게이트가 SKIP한 항목은 US3 객체를 조회하지 않음"을 단언하는 데 쓴다.
 #   응답표 기본값(New-Responses) = 라이브에서 예상되는 US2 상태: US2 객체는 맞고, US3 Application 넷은 자원 0으로 있고,
 #   US3 CRD는 설치 전이라 Cluster · Kafka · KafkaNodePool 조회는 "리소스 타입 없음"으로 실패한다. 케이스가 필요한 줄만 바꾼다.
-# 방식 2 — 함수 케이스(F*): 하네스 파일을 AST로 읽어 최상위 함수 정의와 상수 넷($argo4Allowlist · argo-3의 $whitelistPairs ·
-#   $blacklistKinds · $blacklistGroups)만 동적 모듈 안에 정의한다(최상위 문장은 실행하지 않는다). 게이트 함수 Resolve-Argo4Gate에 허용 목록을
+# 방식 2 — 함수 케이스(F*): 하네스 파일을 AST로 읽어 최상위 함수 정의와 argo-3 · argo-4 · np-set-4 계약 상수를
+#   동적 모듈에 넣는다. F08은 노드와 정책 조회를 픽스처로 바꾸고 np-set-4 · 4b · 5 단언 본문을 실행한다. 게이트 함수 Resolve-Argo4Gate에 허용 목록을
 #   넘겨 시험하고(설계 D2 "허용 목록에 없는 ID"), Get-TaskLineState의 과제 줄 판정을 표로 시험한다. 조회는 주입한다(호출 횟수를 센다).
 #   F07(T075 — 설계 design/t075-design.md D8 · 계약 gitops-repo.md §Application 규약 AppProject 행): argo-3 판정 Get-AppProjectKindProblems를
 #   JSON을 거친 AppProject 표로 시험한다 — 허용 목록 정확히 8쌍(group까지 · 빠짐 · 목록 밖 · 와일드카드 · 중복 · 대소문자 · 목록 없음 · 빈 배열 ·
 #   group 글자 그대로 '""' = 문제 · group 키 없음 · null = core) + 금지 목록 ⊇ 6(둘째 겹) · 상수 셋이 계약 값 그대로 · Format-GroupKind는 표시
 #   전용(비교 키는 group 원문 + kind — 수정 라운드 1 RB-2). 라이브 argo-3은 gitops GP-1 머지 전까지 FAIL이 정상이다.
+# F09 — T082 런북 문구: vault-unseal.md의 면제 셋 불변식·보정 이력과 OpenFGA 교체 절차 첫 줄,
+#   bootstrap.md §3 T082 제목·창 C 명령 순서와 T075 표의 openfga/store_id · preshared 행을 확인한다.
+#   라이브 뒤 커밋 ③에서 그 표 행을 교체 완료 기록으로 고칠 때도 이전 문구와 보정 이력을 보존한다.
 #
 # 환경 변수:
 #   CLUSTER_HARNESS_SCRIPT      시험할 하네스(기본 tests/platform/cluster.tests.ps1) — 변이 시험에서 사본을 가리킨다. 설정되면 요약 줄 끝에
@@ -500,12 +503,20 @@ function Import-HarnessModule([string]$path) {
     $ast = [System.Management.Automation.Language.Parser]::ParseFile($path, [ref]$tokens, [ref]$errors)
     if (@($errors).Count -gt 0) { throw "harness does not parse: $(@($errors)[0].Message)" }
     $funcs = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $false))
-    # 상수: argo-4 허용 목록 + argo-3 판정 표 셋(T075 — F07이 함수에 넘긴다). 이름 대조는 ordinal([Array]::IndexOf = String.Equals).
-    $constNames = [string[]]@('argo4Allowlist', 'whitelistPairs', 'blacklistKinds', 'blacklistGroups')
+    # argo-4 허용 목록, argo-3 판정 표 셋, np-set-4 · 5의 네임스페이스와 webhook 계약 상수.
+    $constNames = [string[]]@('argo4Allowlist', 'whitelistPairs', 'blacklistKinds', 'blacklistGroups', 'webhook4', 'webhookFlannelNs')
     $consts = @($ast.EndBlock.Statements | Where-Object {
             $_ -is [System.Management.Automation.Language.AssignmentStatementAst] -and $_.Left -is [System.Management.Automation.Language.VariableExpressionAst] -and
-            [Array]::IndexOf($constNames, [string]$_.Left.VariablePath.UserPath) -ge 0 })
-    $text = ((@($consts | ForEach-Object { $_.Extent.Text }) + @($funcs | ForEach-Object { $_.Extent.Text })) -join "`n") + "`nExport-ModuleMember -Function @()`n"
+            ([Array]::IndexOf($constNames, [string]$_.Left.VariablePath.UserPath) -ge 0 -or $_.Left.VariablePath.UserPath -cmatch '^kubeApi\d+$') })
+    # F08은 실제 단언 본문을 실행한다. 노드·정책 목록은 호출마다 메모리에 넣고 다른 조회는 거부한다.
+    $netChecks = $ast.FindAll({
+        param($n)
+        $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -ceq 'ClusterAssert' -and
+            $n.CommandElements[1].Value -cin @('np-set-4', 'np-set-4b', 'np-set-5')
+    }, $false)
+    $parts = @($consts | ForEach-Object { $_.Extent.Text }) + @($funcs | ForEach-Object { $_.Extent.Text }) +
+        @('function Invoke-FixtureNetworkChecks {', ($netChecks.Extent.Text -join "`n"), '}', 'Export-ModuleMember -Function @()')
+    $text = $parts -join "`n"
     return (New-Module -Name ('clusterharness-' + [guid]::NewGuid().ToString('N')) -ScriptBlock ([scriptblock]::Create($text)))
 }
 # 모듈 안에 그 이름의 함수가 있는가(없으면 FAIL 사유)
@@ -534,6 +545,7 @@ try {
         $d = New-Fixture $resp (New-TasksText $tUnchecked)
         $r = Invoke-Harness $d
         Assert-Run 'C01' $r $d
+        Assert-Id 'C01: empty policy list fails the identity API egress check' $r 'np-set-4b' 'FAIL' @() @('unhandled')
         Assert-Id 'C01-1: argo-4 (US2) FAIL lists the Vault PVC reason and the cert-manager CRD reason -- not one "unhandled" line' $r 'argo-4' 'FAIL' @('2 problem(s)', 'PVC ns vault: 1 of 1 object(s)', 'vault/data-vault-0=<absent>', 'CRD group cert-manager.io: 1 of 6 object(s)', "certificates.cert-manager.io='Prune=false'") @('unhandled', 'resource type')
         Assert-Id 'C01-2: argo-4-pg-main FAIL carries the "resource type" error as its own reason (platform-cnpg-cluster has resources = deployed)' $r 'argo-4-pg-main' 'FAIL' @('Cluster data/pg-main: lookup failed', 'the server doesn''t have a resource type "clusters"') @('unhandled')
         foreach ($id in @('argo-4-cnpg-crd', 'argo-4-strimzi', 'argo-4-dragonfly')) { Assert-IdExact "C01-3 ${id}: SKIP with the allowlist text (Application has no resources, owner task unchecked)" $r $id 'SKIP' $skipText[$id] }
@@ -1058,6 +1070,167 @@ try {
             $badShow = @(foreach ($d in $display) { $s = & $script:mod { param($a, $b) Format-GroupKind $a $b } $d.g $d.k; if (-not (Test-Same ([string]$s) $d.want)) { "[$($d.g)]/[$($d.k)] -> [$s] (want [$($d.want)])" } })
             Assert 'F07-2: Format-GroupKind is display only -- core shows as "", a group outside [A-Za-z0-9.*-] shows quoted (the literal "" group cannot look like core)' ($badShow.Count -eq 0) ($badShow -join '; ')
         }
+    }
+
+    Test-Case 'F08' 'T082: allow-kube-api namespace set and exclusive operator egress to node A' {
+        $node = @{ metadata = @{ labels = @{ role = 'platform'; 'node-role.kubernetes.io/control-plane' = '' } }
+            status = @{ addresses = @(@{ type = 'InternalIP'; address = '192.0.2.41' }) } }
+        $namespaces = @('argocd', 'vault', 'external-secrets', 'cert-manager', 'cnpg-system', 'data', 'monitoring', 'system-upgrade', 'reloader', 'cloudflared', 'identity')
+        function New-ApiPolicy([string]$ns) {
+            $labels = @{ 'app.kubernetes.io/name' = 'openfga-operator'; 'app.kubernetes.io/instance' = 'openfga' }
+            return @{ metadata = @{ name = 'allow-kube-api'; namespace = $ns }; spec = @{
+                policyTypes = @('Egress'); podSelector = @{ matchLabels = $labels }
+                egress = @(@{ ports = @(@{ protocol = 'TCP'; port = 6443 }); to = @(@{ ipBlock = @{ cidr = '192.0.2.41/32' } }) })
+            } }
+        }
+        function Check-NetworkCase($label, $policies, $nodes, $id, $expected, [string[]]$reasons = @()) {
+            $policyList = (Json (New-List $policies)) | ConvertFrom-Json
+            $nodeList = (Json (New-List $nodes)) | ConvertFrom-Json
+            $lines = & $script:mod {
+                param($fixturePolicies, $fixtureNodes)
+                function Get-KubeList([string[]]$kArgs) {
+                    switch -CaseSensitive ($kArgs -join ' ') {
+                        'get networkpolicies.networking.k8s.io -A' { return $fixturePolicies }
+                        'get nodes' { return $fixtureNodes }
+                        default { throw 'unexpected fixture lookup' }
+                    }
+                }
+                Invoke-FixtureNetworkChecks 6>&1
+            } $policyList $nodeList
+            Assert-Id "F08: $label" @{ out = $lines -join "`n" } $id $expected $reasons @('unhandled')
+        }
+        $all = @($namespaces | ForEach-Object { New-ApiPolicy $_ })
+        Check-NetworkCase 'eleven namespaces including identity' $all @($node) 'np-set-4' 'PASS'
+        Check-NetworkCase 'former ten omit identity' $all[0..9] @($node) 'np-set-4' 'FAIL'
+        Check-NetworkCase 'unexpected twelfth namespace' ($all + @(New-ApiPolicy 'jt-dev')) @($node) 'np-set-4' 'FAIL'
+        $policy = New-ApiPolicy 'identity'
+        Check-NetworkCase 'exact spec using InternalIP without a podCIDR' @($policy) @($node) 'np-set-4b' 'PASS'
+        Check-NetworkCase 'identity policy absent' $all[0..9] @($node) 'np-set-4b' 'FAIL'
+        Check-NetworkCase 'duplicate identity policy' @($policy, $policy) @($node) 'np-set-4b' 'FAIL'
+        Check-NetworkCase 'node A absent' @($policy) @() 'np-set-4b' 'FAIL'
+        Check-NetworkCase 'ambiguous node A' @($policy) @($node, $node) 'np-set-4b' 'FAIL'
+        # 두 단언 모두 정상 정책에서 출발해, 노드 하나의 라벨이나 주소만 바꿔 실패 사유를 확인한다.
+        $webhookPorts = @{ 'cert-manager' = 10250; 'external-secrets' = 10250; 'cnpg-system' = 9443; vault = 8200 }
+        $guardPolicies = @($policy) + @(foreach ($ns in $webhookPorts.Keys) {
+            $from = @(@{ ipBlock = @{ cidr = '192.0.2.41/32' } })
+            if ($ns -ne 'vault') { $from += @{ ipBlock = @{ cidr = '203.0.113.0/32' } } }
+            @{ metadata = @{ name = 'allow-apiserver-webhook'; namespace = $ns }
+                spec = @{ ingress = @(@{ from = $from; ports = @(@{ port = $webhookPorts[$ns] }) }) } }
+        })
+        $guardNode = (Json $node) | ConvertFrom-Json -AsHashtable
+        $guardNode.spec = @{ podCIDR = '203.0.113.0/24' }
+        Check-NetworkCase 'M4-2 webhook baseline' $guardPolicies @($guardNode) 'np-set-5' 'PASS'
+        $nodeCases = @(
+            @{ name = 'no control-plane label'; change = { $candidate.metadata.labels.Remove('node-role.kubernetes.io/control-plane') }
+                reason = 'no node-role.kubernetes.io/control-plane label' }
+            @{ name = 'no InternalIP'; change = { $candidate.status.addresses[0].type = 'ExternalIP' }
+                reason = '0 status.addresses[type=InternalIP]' }
+            @{ name = 'two InternalIPs'; change = { $candidate.status.addresses += @{ type = 'InternalIP'; address = '192.0.2.42' } }
+                reason = '2 status.addresses[type=InternalIP]' }
+            @{ name = 'IPv6 InternalIP'; change = { $candidate.status.addresses[0].address = ([ipaddress]'192.0.2.41').MapToIPv6().ToString() }
+                reason = 'InternalIP is not an IPv4 address' }
+        )
+        foreach ($case in $nodeCases) {
+            $candidate = (Json $guardNode) | ConvertFrom-Json -AsHashtable
+            & $case.change
+            foreach ($id in 'np-set-4b', 'np-set-5') {
+                Check-NetworkCase "M4-2 $id $($case.name)" $guardPolicies @($candidate) $id 'FAIL' @($case.reason)
+            }
+        }
+        $newNode = (Json $node) | ConvertFrom-Json
+        $newNode.status.addresses[0].address = '198.51.100.28'
+        Check-NetworkCase 'address changed on node only' @($policy) @($newNode) 'np-set-4b' 'FAIL'
+        $moved = New-ApiPolicy 'identity'
+        $moved.spec.egress[0].to[0].ipBlock.cidr = '198.51.100.28/32'
+        Check-NetworkCase 'policy follows new node address' @($moved) @($newNode) 'np-set-4b' 'PASS'
+        $mutations = [ordered]@{
+            'missing selector label' = { $s.podSelector.matchLabels.Remove('app.kubernetes.io/instance') }
+            'server selector' = { $s.podSelector.matchLabels['app.kubernetes.io/name'] = 'openfga' }
+            'wrong release' = { $s.podSelector.matchLabels['app.kubernetes.io/instance'] = 'other' }
+            'extra selector label' = { $s.podSelector.matchLabels.extra = 'other' }
+            'matchExpressions present' = { $s.podSelector.matchExpressions = @() }
+            'policyTypes omitted' = { $s.Remove('policyTypes') }
+            'both policy types' = { $s.policyTypes += 'Ingress' }
+            'ingress present' = { $s.ingress = @() }
+            'empty egress' = { $s.egress = @() }
+            'extra egress rule' = { $s.egress += @{} }
+            'rule has no ports' = { $r.Remove('ports') }
+            'rule has no destination' = { $r.Remove('to') }
+            'extra peer' = { $r.to += @{ podSelector = @{} } }
+            'peer has extra key' = { $r.to[0].namespaceSelector = @{} }
+            'wider CIDR' = { $r.to[0].ipBlock.cidr = '192.0.2.0/24' }
+            'except present' = { $r.to[0].ipBlock.except = @() }
+            'extra port' = { $r.ports += @{ protocol = 'TCP'; port = 443 } }
+            'wrong port' = { $r.ports[0].port = 443 }
+            'string port' = { $r.ports[0].port = '6443' }
+            'wrong protocol' = { $r.ports[0].protocol = 'UDP' }
+            'protocol omitted' = { $r.ports[0].Remove('protocol') }
+            'endPort present' = { $r.ports[0].endPort = 6443 }
+        }
+        foreach ($mutation in $mutations.GetEnumerator()) {
+            $changed = New-ApiPolicy 'identity'
+            $s = $changed.spec
+            $r = $s.egress[0]
+            & $mutation.Value
+            Check-NetworkCase $mutation.Key @($changed) @($node) 'np-set-4b' 'FAIL'
+        }
+        $nodePeer = @{ ipBlock = @{ cidr = '192.0.2.0/24' } }
+        $otherPeer = @{ ipBlock = @{ cidr = '203.0.113.0/24' } }
+        $excludes = @{ ipBlock = @{ cidr = '192.0.2.0/24'; except = @('192.0.2.32/27') } }
+        $tcp = @{ port = 6443; protocol = 'TCP' }
+        $otherCases = @(
+            @{ name = 'empty egress list'; rules = @(); want = 'PASS' }
+            @{ name = 'all destinations and ports'; rules = @(@{}); want = 'FAIL' }
+            @{ name = 'empty ports and destinations'; rules = @(@{ ports = @(); to = @() }); want = 'FAIL' }
+            @{ name = 'no ports restricted'; rules = @(@{ to = @($nodePeer) }); want = 'FAIL' }
+            @{ name = 'no destination restricted'; rules = @(@{ ports = @($tcp) }); want = 'FAIL' }
+            @{ name = 'M4-2 default route TCP 6443'; rules = @(@{ to = @(@{ ipBlock = @{ cidr = '0.0.0.0/0' } }); ports = @($tcp) }); want = 'FAIL'; reason = 'another egress rule allows <node A>:6443/TCP' }
+            @{ name = 'M4-2 default route except node'; rules = @(@{ to = @(@{ ipBlock = @{ cidr = '0.0.0.0/0'; except = @('192.0.2.41/32') } }); ports = @($tcp) }); want = 'PASS' }
+            @{ name = 'second peer and second port reach node'; rules = @(@{ to = @($otherPeer, $nodePeer); ports = @(@{ port = 53 }, $tcp) }); want = 'FAIL' }
+            @{ name = 'TCP default and inclusive endPort'; rules = @(@{ to = @($nodePeer); ports = @(@{ port = 6400; endPort = 6443 }) }); want = 'FAIL' }
+            @{ name = 'all TCP ports'; rules = @(@{ to = @($nodePeer); ports = @(@{ protocol = 'TCP' }) }); want = 'FAIL' }
+            @{ name = 'UDP only'; rules = @(@{ to = @($nodePeer); ports = @(@{ port = 6443; protocol = 'UDP' }) }); want = 'PASS' }
+            @{ name = 'range ends below port'; rules = @(@{ to = @($nodePeer); ports = @(@{ port = 6400; endPort = 6442 }) }); want = 'PASS' }
+            @{ name = 'named pod port'; rules = @(@{ ports = @(@{ port = 'https' }) }); want = 'PASS' }
+            @{ name = 'node covered by exception'; rules = @(@{ to = @($excludes) }); want = 'PASS' }
+            @{ name = 'exception misses node'; rules = @(@{ to = @(@{ ipBlock = @{ cidr = '192.0.2.0/24'; except = @('192.0.2.42/32') } }) }); want = 'FAIL' }
+            @{ name = 'pod selector destination'; rules = @(@{ to = @(@{ podSelector = @{} }) }); want = 'PASS' }
+            @{ name = 'address and port in different rules'; rules = @(@{ to = @($otherPeer); ports = @($tcp) }, @{ to = @($nodePeer); ports = @(@{ port = 443 }) }); want = 'PASS' }
+            @{ name = 'unrestricted policy outside identity'; ns = 'jt-dev'; rules = @(@{}); want = 'PASS' }
+        )
+        foreach ($case in $otherCases) {
+            $ns = if ($case.ns) { $case.ns } else { 'identity' }
+            $other = @{ metadata = @{ namespace = $ns; name = 'other-policy' }
+                spec = @{ podSelector = @{}; policyTypes = @('Egress'); egress = $case.rules } }
+            Check-NetworkCase $case.name @($policy, $other) @($node) 'np-set-4b' $case.want $case.reason
+        }
+    }
+
+    Test-Case 'F09' 'T082 runbook wording' {
+        $vault = Get-Content -LiteralPath (Join-Path $repo 'docs/runbooks/vault-unseal.md') -Encoding utf8
+        $bootstrap = Get-Content -LiteralPath (Join-Path $repo 'docs/runbooks/bootstrap.md') -Encoding utf8
+        $marker = 'T082 보정 2026-12-08'
+        $invariant = [string]($vault -cmatch '^- \*\*불변식: 면제 셋 밖 sentinel 0 = consumer 활성화 전제')
+        Assert 'F09-M4-1a' ($invariant.Contains('T075 보정 2026-11-17 — 이전 문구 「sentinel 잔존 0」') -and
+            $invariant.Contains('이전 문구 「US6에서 … 교체」')) 'T075 invariant or correction history missing'
+        Assert 'F09-M4-1b' ($invariant.Contains($marker) -and $invariant -cmatch 'L6 PR-2 머지 뒤.*`api_token` 하나' -and
+            $invariant -cmatch 'OpenFGA 두 경로.*R′ `post`') 'post-merge exemption or replacement gate missing'
+        $procedure = [string]($vault -cmatch '^- \*\*T082 OpenFGA 교체 절차')
+        $heading = [string]($bootstrap -cmatch '^### T082 — OpenFGA')
+        $storeRow = [string]($bootstrap -cmatch '^\s*\| `kv/<env>/openfga/store_id` · `…/preshared` \|')
+        Assert 'F09-M4-1c' ($procedure.Contains($marker) -and $heading.Contains($marker) -and $storeRow.Contains($marker) -and
+            $storeRow.Contains('이전 문구 「그대로(면제 셋 · 교체는 T082)」')) 'dated procedure, heading or table history missing'
+        $sections = ($bootstrap -join "`n") -csplit '(?m)(?=^#{1,3} )'
+        $section = [string]($sections -cmatch '^### T082 — OpenFGA')
+        $windowC = [regex]::Match($section, '(?m)^\| C \| (?<setup>[^|\n]+) \|')
+        $setup = $windowC.Groups['setup'].Value
+        $steps = @([regex]::Matches($setup, '`([^`]+)`') | ForEach-Object { $_.Groups[1].Value })
+        Assert 'F09-F2' ($steps.Count -eq 5 -and
+            (Test-Same $steps[0] '$kc = "$env:USERPROFILE\.kube\joshuatech-admin.yaml"') -and
+            (Test-Same $steps[1] '$env:KUBECONFIG = $kc') -and
+            (Test-Same $steps[2] 'kubectl config current-context') -and
+            (Test-Same $steps[3] 'default') -and $setup.Contains('`default`일 때만') -and
+            (Test-Same $steps[4] 'kubectl -n identity port-forward --address 127.0.0.1 svc/openfga <port>:8080')) 'window C must set the admin kubeconfig and confirm the default context before the D8 port-forward command'
     }
 
     # 선택 실행에 모르는 케이스 이름이 있으면 실패(오타로 아무것도 안 돌고 통과하지 않게)

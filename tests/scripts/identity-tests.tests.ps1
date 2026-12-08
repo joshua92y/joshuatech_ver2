@@ -8,15 +8,15 @@
 #   D9(빨강 확인 — 빌더는 오프라인 시험만) · D10(노출 0 · 정리).
 # 무엇을 지키나:
 #   - 오늘 상태(C01): 22 단언이 §1-2 「오늘 기대」와 줄마다 같다(사유 글자까지 — FAIL 사유 앞에는 D5 분류 접두) — `6 passed, 12 failed, 4 skipped` · exit 1.
-#   - T080 뒤 상태(C02): Ingress · Authentik 공개 경로 · authz-assert Job이 갖춰지면 18 PASS · SKIP 4(자격 블록 전용 2 · 운영자 수동 2) · exit 0.
+#   - T082 뒤 렌더(C02): Ingress · Authentik 공개 경로 · authz-assert Job의 여섯 RESULT가 갖춰지면 18 PASS · SKIP 4 · exit 0. 새 id 하나만 빠져도 fga 넷은 [product].
 #   - 변이(C03–C07): acc-1(302/403 × Ingress 유무 · Location 다른 호스트) · 공개 200 text/html · JSON인데 판정 키 없음 · JSON 배열 루트 · 리다이렉트 ·
 #     curl exit 6 · 7 · 28 · 5xx · 서명이 어긋난 404(18 B · sha256 · cf-cache-status HIT — [gate] 아님) · Job(옛 id만 · 중복 · SUMMARY 불일치 ·
 #     추적 밖 FAIL · 로그 조회 실패) · Ingress 조회 실패 → 해당 id만 FAIL이고 분류 접두([gate] · [env] · [product])가 맞다.
 #   - 게이트(C08–C12): whoami ≠ agent-view · KUBECONFIG 없음 · 경로 목록 → kubectl 단언만 그 사유로 FAIL(acc-1은 ing-1 짝이라 [env]) · HTTP 단언은
 #     계속 돈다. curl 판 < 7.84 · 함수/별칭 가림 · curl 없음 → tool-1 FAIL + HTTP 단언 전부 [env](curl 호출 없음).
 #   - 음성 사례(r1 — C-5 · 리뷰 C 변이 I01–I07이 살아남은 빈자리): Ingress가 있어도 acc-1 403 + Location · 403 application/json은 [product](빈 PASS 아님 —
-#     C13 · C14) · m2m 401 + Location · xchg-0 405 + Location은 FAIL(C13) · 옛 id만 + 옛 id FAIL은 fga [product]([gate] until T082 아님 — 「잘못된 이유의
-#     빨강」을 가리지 않게, C13) · whoami = 다른 서비스 계정(kube-system:default) · 닮은 이름(agent-view-x)은 gate-3 FAIL(정확 일치만 — C15).
+#     C13 · C14) · m2m 401 + Location · xchg-0 405 + Location은 FAIL(C13) · 옛 id만 있고 그중 하나가 FAIL이면 fga [product]에 누락과 실패가 모두 나온다(C13).
+#     whoami = 다른 서비스 계정(kube-system:default) · 닮은 이름(agent-view-x)은 gate-3 FAIL(정확 일치만 — C15).
 #   - curl env 가드(r1 — B-9 · C16 · F07): 이름 끝 _PROXY(대소문자 무관) · SSLKEYLOGFILE · CURL_CA_BUNDLE · SSL_CERT_FILE · SSL_CERT_DIR가 있으면 tool-1은
 #     PASS 그대로이고 HTTP 단언 전부 `[guard] curl-env-not-allowed <정렬된 이름>`(값 출력 0) · curl 호출은 판 검사 1번뿐.
 #   - 가드(G01 · G02): 미끼 curl · 미끼 kubectl(r1 — A-11)이 심보다 앞이면 실행 거부 · 자식 env에서 curl env 가드 대상 이름을 지운다(개발자 창의 프록시 env가
@@ -798,7 +798,7 @@ try {
         Assert 'C01-5: kubectl = whoami, Ingress list in ns identity, Job lookup (no logs call while the Job is absent)' (Test-Same ((@($calls | ForEach-Object { $_['key'] })) -join ' | ') (@($Q.who, $Q.ing, $Q.job) -join ' | ')) (Format-Calls $calls)
     }
 
-    # ================= T080 뒤 상태 → 18 PASS =================
+    # ================= T082 뒤 Job 로그: 새 id 넷이 모두 필수 =================
     Test-Case 'C02' 'after T080-T082 + render (Ingress, Authentik public paths, authz-assert Job with the four new ids) -> 18 PASS, 4 SKIP, exit 0' {
         $script:needle = New-Needle
         $d = New-Fixture (New-GoodKube) (New-GoodCurl)
@@ -807,6 +807,17 @@ try {
         Assert 'C02-1: exit 0 and summary "18 passed, 0 failed, 4 skipped"' ($r.code -eq 0 -and (Test-Same (Get-Summary $r) '18 passed, 0 failed, 4 skipped')) (Format-Result $r)
         Assert-OthersPass 'C02-2: every PASS id with the exact wording' $r @()
         foreach ($sid in @('xchg-1', 'xchg-2', 'man-1', 'man-2')) { Assert-IdExact "C02-3 ${sid}: still SKIP with its phrase" $r $sid 'SKIP' ([string]$todayExpect[$sid][1]) }
+
+        $k = New-GoodKube
+        $k[$Q.logs] = R-Raw (New-AuthzLog ($authzOldIds + $fgaIds[0..2]))
+        $d = New-Fixture $k (New-GoodCurl)
+        $r = Invoke-Harness $d
+        Assert-Run 'C02 (one missing id)' $r $d 4 10
+        foreach ($i in 0..3) {
+            $own = if ($i -eq 3) { 'no RESULT line' } else { 'RESULT PASS' }
+            Assert-IdExact "C02-4 fga-$($i + 1): a single missing id fails the group" $r "fga-$($i + 1)" 'FAIL' "[product] Job jt-dev/authz-assert log: $($fgaIds[$i]) ${own}; 1 problem(s): missing RESULT line for cross-tenant-owner-false"
+        }
+        Assert 'C02-5: only the four FGA assertions fail' ($r.code -eq 1 -and (Test-Same (Get-Summary $r) '14 passed, 4 failed, 4 skipped')) (Format-Result $r)
     }
 
     # ================= 변이 A =================
@@ -838,7 +849,8 @@ try {
         Assert-IdExact 'C03-8: pub-4 FAIL [env] -- curl exit 28 with its label and stderr first line' $r 'pub-4' 'FAIL' "[env] curl exit 28 (operation timed out) for GET $($U.pub4): curl: (28) Operation timed out after 20002 milliseconds with 0 bytes received"
         Assert-IdExact 'C03-9: pub-5 FAIL [env] -- origin 5xx is not red evidence' $r 'pub-5' 'FAIL' "[env] origin 503 for GET $($U.pub5) (text/html)"
         Assert-IdExact 'C03-10: xchg-0 FAIL [product] (not [gate]) -- an 18-byte 404 is not the Traefik signature' $r 'xchg-0' 'FAIL' "[product] 404 for GET $($U.xchg0) is not the Traefik no-router signature (size 18 B (expected 19 B); body sha256 differs)"
-        foreach ($i in 0..3) { Assert-IdExact "C03-11 fga-$($i + 1): FAIL [gate] until T082 -- the Job emits only the old ids" $r "fga-$($i + 1)" 'FAIL' "[gate] until T082 (Job jt-dev/authz-assert does not emit the new check id(s) yet: check-member-allowed, check-owner-allowed, cross-tenant-member-false, cross-tenant-owner-false; $($fgaIds[$i]): no RESULT line)" }
+        $problems = ($fgaIds | ForEach-Object { "missing RESULT line for $_" }) -join '; '
+        foreach ($i in 0..3) { Assert-IdExact "C03-11 fga-$($i + 1): FAIL [product] -- the Job emits only the old ids" $r "fga-$($i + 1)" 'FAIL' "[product] Job jt-dev/authz-assert log: $($fgaIds[$i]) no RESULT line; 4 problem(s): $problems" }
         Assert 'C03-12: exit 1 and summary "6 passed, 12 failed, 4 skipped"' ($r.code -eq 1 -and (Test-Same (Get-Summary $r) '6 passed, 12 failed, 4 skipped')) (Format-Result $r)
     }
 
@@ -1004,7 +1016,7 @@ try {
     }
 
     # ================= 변이 F(r1 — C-5): Location이 붙은 403 · 401 · 405, 옛 id FAIL이 겹친 「새 id 없음」 =================
-    Test-Case 'C13' 'variant F (r1 -- C-5): acc-1 403 text/html WITH a Location + Ingress -> [product] (not an empty PASS); m2m 401 text/html with a Location -> FAIL; xchg-0 405 with a Location -> FAIL; Job with the old ids only AND an old id FAILing -> fga [product] (not [gate] until T082)' {
+    Test-Case 'C13' 'variant F (r1 -- C-5): acc-1 403 text/html WITH a Location + Ingress -> [product]; m2m 401 and xchg-0 405 with a Location -> FAIL; missing mandatory FGA ids and a failed old id -> [product] with both problems' {
         $script:needle = New-Needle
         $k = New-GoodKube
         $k[$Q.logs] = R-Raw (New-AuthzLog $authzOldIds @{ 'check-allowed' = 'FAIL' })
@@ -1018,9 +1030,8 @@ try {
         Assert-IdExact 'C13-1: acc-1 FAIL [product] -- a 403 with a Location is not the Access block page, even with the origin route (I01)' $r 'acc-1' 'FAIL' "[product] 403 text/html; charset=UTF-8; Location https://auth.joshuatech.dev/if/flow/default-authentication-flow/ for GET $($U.acc1) (expected 302 to the Cloudflare Access login or 403 text/html without Location)"
         Assert-IdExact 'C13-2: acc-3 FAIL [product] -- a 401 with a Location is not the contract C11 answer (I07)' $r 'acc-3' 'FAIL' "[product] 401 text/html; Location https://identity-m2m-prod.joshuatech.dev/cdn-cgi/access/login/x for GET $($U.acc3) (expected 401 text/html without Location -- Access service auth, contract C11)"
         Assert-IdExact 'C13-3: xchg-0 FAIL [product] -- a 405 with a Location is not the token endpoint answer; the reason names the missing condition (I03)' $r 'xchg-0' 'FAIL' "[product] 405 text/html; charset=utf-8; Location https://auth.joshuatech.dev/if/flow/default-authentication-flow/ for GET $($U.xchg0) (expected 405 without Location -- the Authentik token endpoint refuses GET)"
-        $pendNote = 'the Job does not emit this check id yet -- T082 adds the four check ids to the authz-assert Job'
-        $problems = (@($fgaIds | ForEach-Object { "missing RESULT line for $_ ($pendNote)" }) + @('RESULT FAIL for check-allowed (outside the tracked set)', 'SUMMARY fail=1 (expected 0; pass=1)')) -join '; '
-        foreach ($i in 0..3) { Assert-IdExact "C13-4 fga-$($i + 1): FAIL [product], not [gate] until T082 -- the missing new ids come with another problem (I04)" $r "fga-$($i + 1)" 'FAIL' "[product] Job jt-dev/authz-assert log: $($fgaIds[$i]) no RESULT line; 6 problem(s): $problems" }
+        $problems = (@($fgaIds | ForEach-Object { "missing RESULT line for $_" }) + @('RESULT FAIL for check-allowed (outside the tracked set)', 'SUMMARY fail=1 (expected 0; pass=1)')) -join '; '
+        foreach ($i in 0..3) { Assert-IdExact "C13-4 fga-$($i + 1): FAIL [product] includes the missing ids, failed old id and failed summary (I04)" $r "fga-$($i + 1)" 'FAIL' "[product] Job jt-dev/authz-assert log: $($fgaIds[$i]) no RESULT line; 6 problem(s): $problems" }
         Assert-OthersPass 'C13-5: every other id PASS unchanged' $r @('acc-1', 'acc-3', 'xchg-0', 'fga-1', 'fga-2', 'fga-3', 'fga-4')
         Assert 'C13-6: exit 1 and summary "11 passed, 7 failed, 4 skipped"' ($r.code -eq 1 -and (Test-Same (Get-Summary $r) '11 passed, 7 failed, 4 skipped')) (Format-Result $r)
     }
@@ -1136,13 +1147,13 @@ try {
     $script:mod = $null
     $script:modError = ''
     try { $script:mod = Import-HarnessModule $harnessPath } catch { $script:modError = $_.Exception.Message }
-    Test-Case 'S02' 'harness constants: VD-1 option B, the RFC 8414 candidate path, the write-out format, the login slug, the root-config key, the four check ids (pending until T082), the Traefik 404 signature, the SKIP phrases, the curl env guard names (= the companion copy)' {
+    Test-Case 'S02' 'harness constants: VD-1 option B, the RFC 8414 candidate path, the write-out format, the login slug, the root-config key, the four required check ids, the Traefik 404 signature, the SKIP phrases, the curl env guard names (= the companion copy)' {
         $ok = ($null -ne $script:mod)
         Assert 'S02-0: the harness module imports' $ok "module: $script:modError"
         if ($ok) {
             $v = & $script:mod { @{ vd1 = $Vd1Option; wk = $WellKnownRootPath; fmt = $CurlWriteOut; slug = $LoginFlowSlug; key = $RootConfigKey; ids = (@($FgaIds) -join ','); pend = (@($FgaPendingIds) -join ','); sha = $Traefik404Sha256; ct = $Traefik404ContentType; size = $Traefik404Size; min = "$CurlMinVersion"; aud = $ExchangeAudience; life = $ExchangeLifetimeSec; rej = $RejectedAudience; err = $RejectError; iss = $ExpectedIssuer; cred = $SkipCredBlock; man = $SkipManual; to = $HttpTimeoutSec; envg = (@($CurlEnvGuardNames) -join ',') } }
             # envg: curl env 가드 이름(r1 — B-9) = 짝 하네스 사본 $curlGuardExact — 둘이 어긋나면 자식 env 정리(Invoke-Harness)와 하네스 가드가 갈라진다
-            $want = [ordered]@{ vd1 = 'B'; wk = '/.well-known/oauth-authorization-server/application/o/identity-admin'; fmt = $expectedFmt; slug = 'default-authentication-flow'; key = 'capabilities'; ids = ($fgaIds -join ','); pend = ($fgaIds -join ','); sha = 'b16e15764b8bc06c5c3f9f19bc8b99fa48e7894aa5a6ccdad65da49bbf564793'; ct = 'text/plain; charset=utf-8'; size = '19'; min = '7.84.0'; aud = 'identity-admin'; life = '300'; rej = 'portfolio-core'; err = 'invalid_target'; iss = $goodIssuer; cred = $skipCred; man = $skipManual; to = '20'; envg = ($curlGuardExact -join ',') }
+            $want = [ordered]@{ vd1 = 'B'; wk = '/.well-known/oauth-authorization-server/application/o/identity-admin'; fmt = $expectedFmt; slug = 'default-authentication-flow'; key = 'capabilities'; ids = ($fgaIds -join ','); pend = ''; sha = 'b16e15764b8bc06c5c3f9f19bc8b99fa48e7894aa5a6ccdad65da49bbf564793'; ct = 'text/plain; charset=utf-8'; size = '19'; min = '7.84.0'; aud = 'identity-admin'; life = '300'; rej = 'portfolio-core'; err = 'invalid_target'; iss = $goodIssuer; cred = $skipCred; man = $skipManual; to = '20'; envg = ($curlGuardExact -join ',') }
             $bad = @($want.Keys | Where-Object { -not (Test-Same ([string]$v[$_]) ([string]$want[$_])) } | ForEach-Object { "$_=[$($v[$_])] (expected [$($want[$_])])" })
             Assert 'S02-1: the constants the s1-2 table and D8 fix' ($bad.Count -eq 0) ($bad -join '; ')
         }
