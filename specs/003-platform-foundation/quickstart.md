@@ -33,7 +33,7 @@ cd infra/oci && tofu plan                            # destroy 0개(인스턴스
 kubectl auth whoami                                  # system:serviceaccount:kube-system:agent-view
 kubectl get nodes -o wide                            # 2 Ready, 라벨 role=platform / role=data
 kubectl get ns -L pod-security.kubernetes.io/enforce # 14개 전부 PSA 라벨(restricted/baseline/privileged), kube-system 포함, monitoring 존재·observability 없음
-kubectl get networkpolicy -A                         # 정책 세트 5: default-deny 13 · allow-dns 13(kube-system 제외 전 ns) · allow-same-namespace 7(argocd·data·cnpg-system·external-secrets·cert-manager·monitoring·identity) · allow-kube-api 10 · allow-apiserver-webhook 4(cert-manager·external-secrets·cnpg-system·vault) + deny-imds 1(kube-system 전용) + allow-imds 1(vault 전용)
+kubectl get networkpolicy -A                         # 정책 세트 5: default-deny 13 · allow-dns 13(kube-system 제외 전 ns) · allow-same-namespace 7(argocd·data·cnpg-system·external-secrets·cert-manager·monitoring·identity) · allow-kube-api 11(identity는 openfga-operator 파드만 — T082 보정 2026-12-08) · allow-apiserver-webhook 4(cert-manager·external-secrets·cnpg-system·vault) + deny-imds 1(kube-system 전용) + allow-imds 1(vault 전용)
 kubectl -n monitoring logs ds/alloy-metrics --tail=300 | grep -Eic 'connection refused|context deadline exceeded'   # 0 (스크레이프 대상 ns 도달 — 매트릭스 monitoring 행이 실제로 열려 있음)
 kubectl -n argocd get applications                   # root 포함 전부 Synced/Healthy (ES 제외)
 kubectl -n argocd get appprojects default -o jsonpath='{.spec.sourceRepos}'   # [] (무력화)
