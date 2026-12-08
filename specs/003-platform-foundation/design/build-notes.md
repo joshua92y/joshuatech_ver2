@@ -6238,3 +6238,24 @@ cert-manager는 TXT 조회 **전에** `followCNAMEs`를 돌린다. 그래서 이
   - BJ-18: 받아들인 잔여 — 검사 15는 값 넷(오류 보고 · PII · 시작 분석 · Base URL)과 파드 spec의 그 밖 키를 묶지 않는다 → PR 리뷰가 막는다 · gitops README §2 「15 AK가 보지 않는 것」 · 경화(계약 ③ ④ ⑥ 값 · 키 고정)는 T116 후보
   - BJ-19: 펜스 그대로 — ES 머리 주석 단락은 PR-D가 지운다 · kustomization 되돌리기 요약의 「공개 경로 닫기」 참조는 PR-B diff에 한 줄(B4 인계)
 - **이어받는 것**(빌드 4 뒤): C-13 ② 12-06 창 사후 확인(운영자 창 — PR-A 머지 전) · B5 PR-D(PR-A 머지 · G1 점검 · 커밋 ②-D 뒤) · B4 PR-B(PR-D 머지 뒤 · BJ-19 한 줄) · T116 경화 후보(BJ-18)
+
+## T082 (2026-12-08 조사 · 설계 확정 — US4 구현 · platform-gitops `platform/openfga/` OpenFGA v1.23.0(차트 0.4.3) · 마이그레이션 = openfga-operator 0.1.0 · gitops 검사 16 FGA(⓪–⑮ · 사례 ≈ 175) · `infra/bootstrap/openfga-stores.sh`(OpenFGA 쪽만) · 운영자 블록 R′ · W′1 · S0 · S1 · W′2 · V · CI `authz-model` · 빌드 = Codex `gpt-6.2-astra` ultra · 세션 모델 Opus 5.5)
+
+- **설계 정본** = `design/t082-design.md`(확정본 — 커밋 ① · 1,253줄 · sha256 `5d513e3a…a635`).
+  - 컨트롤러 결정 기록: `.superpowers/t082/decisions-controller.md`(gitignore)
+  - 조사 · 설계 판 · 검증: `.superpowers/t082/{research,design,reviews}/` — 계약 선적용 초안 `design/r0-contract-first.md` · 사용자 질문 `design/r0-questions.md`
+- **착수 맥락**: T080 운영자 창 1(시드 L2–L4) 뒤 사용자 선택 · 원칙 둘(2026-12-08) — ① 빠른 완성(판 올림 · 정비는 위험을 적고 완료 뒤로 · 보안 관문은 생략하지 않는다 — UD-13a Argo CD v3.5.8도 이 원칙으로 완료 뒤) ② 설계 세부는 프로덕션 기준 조사 → 권고대로(질문은 비용 · 범위 · 위험 수용 · 승인 문면 · 라이브 · push/PR/머지만). T080은 PR-A #66 머지(운영자 · 2026-12-18 10:00 KST 뒤)를 기다리고, T082는 [P]라 나란히 간다.
+- **경과**(워크플로)
+  - 사전 조사 `wf_2b63bd0b-e89`(12-08): 업스트림 ∥ 모노레포 ∥ gitops → 브리프(사용자 결정 4 · 어긋남 15 · 미확인 12) → 반박 검증(틀림 10 · 미확인 5 · 확인 70 — 정정 모두 반영).
+  - 설계 `wf_5d18615b-205`(12-08): 작성 r0(바뀌는 계약 줄 8 · operator 미확인 넷을 원문으로 닫음 — 막힘 0) → 검증 A(고칠 것 15 · 막음 1 — ⑬ `apps/*/base`) ∥ 검증 B(고칠 것 14 · 막음 3 — ⑭ 정책 spec 정확 · 저장소 전체 배타 ⑮ · Role 이름 없는 쓰기) → 고침(25 · 넘김 4) → 마지막 확인(막음 0 · 남은 중 1 — 블록 W′2 순서) → 컨트롤러 r0 고침 2(N-1–N-10 고침 · N-6 · N-11 · N-12 받아들임).
+  - 렌더 실측: kustomize 5.8.1 `--enable-helm` · helm 4.3.0 · 9객체 · sha256 `343bd2b1…2d04`(마지막 확인이 새 디렉터리 · 네트워크 0으로 독립 재현).
+  - 계약 대조기(스크래치 — 커밋 대상 아님) 둘 × 자리표시 · 시험 날짜 → `RESULT PASS` · 커밋 ①은 `<날짜①>` = 2026-12-08로 적용(gr +2 −0 · np +2 −2 · dm +2 −2 · 사슬 되돌림 = HEAD `3d6cb35`).
+- **사용자 결정**(2026-12-08 · 한 번에 하나씩): Q1 차트 = 0.4.3(권고 (다)) · Q2 마이그레이션 = C. 0.4.x operator(권고는 A initContainer) · Q3 검사 16 = 프로덕션 규모 + 빌드 Codex 위임 · Q4 스크립트 · Vault 분할 = 프로덕션 기준 조사 → 권고대로((가) 분할) · U-1(명시 확인) = (가) operator `jobs create` 범위 받아들임 + Role 패치(규칙 아홉 · 이름 넷) · 보완 통제(권고 — (가′) ValidatingAdmissionPolicy는 T111 후보).
+- **편차**(설계 §0-4 · 계약 선적용 초안 부록 — 글자 그대로)
+- 편차 1(판): 문면 차트 `openfga/openfga` 0.3.13(서버 v1.19.0) → **0.4.3(서버 v1.23.0)** — 0.3.13은 공개 GHSA-637h-v79h-mvqf(high · 전제 = checkQueryCache on + 모델 `or` — 둘 다 문면 값)와 medium 4 · low 1 범위 안이다 · 사용자 결정 2026-12-08 Q1(권고 (다)) · tasks · plan · research는 고치지 않는다(T080 Q2′ 선례) · 재질문 조건 = gitops PR-1 머지 전 v1.23.x · 0.4.x 새 패치 또는 v1.23.0에 걸리는 GHSA.
+- 편차 2(마이그레이션): 문면 「마이그레이션 Job — Argo 훅 교착 시 PreSync Job으로 분리」 → **openfga-operator 0.1.0(차트 하위 차트)이 런타임 Job을 만든다** — 차트 훅 Job은 Argo PostSync 교착 · identity에 kube API egress 없음 · wait-for 이미지 root 거부의 세 겹으로 막힌다 · 사용자 결정 2026-12-08 Q2(C — 권고는 A initContainer) · 계약 network-policy `allow-kube-api`에 identity(operator 파드만 — 승인 spec FR-045가 글자로 열거한 10 ns와 다르다 · spec은 고치지 않는다) · Role 1(차트 규칙 여섯을 JSON6902 `test` 뒤 이름 넷으로 좁힌 규칙 아홉) · SA 둘.
+- 편차 3(스크립트 · Vault 분할): 문면 「`openfga-stores.sh` … store id → Vault `kv/{env}/openfga/store_id`」 → **스크립트 = OpenFGA 쪽만(멱등 · `status` / `apply`) · Vault 쓰기 = 운영자 블록 W′2**(보안 입력 · `-cas` · 해시 되읽기 · 감사 장치 `file/`) · 사용자 결정 2026-12-08 Q4.
+- 편차 4(CLI): research.md:2265 fga CLI v0.7.20 → **v0.9.0**(GHSA-6mmf ≥ v0.7.0 < v0.9.0 · CI 자산 `fga_0.9.0_linux_arm64.tar.gz`).
+- 편차 5(자원 · 강화): research.md:2633 스니펫 limits memory 512Mi → **256Mi**(plan A14 0.2 GiB 안) · 문면 securityContext 4항목에 `readOnlyRootFilesystem: true`를 더함(로컬 리허설 VD-T082-ro로 확인 — 막히면 빼고 이 줄에 적는다).
+- **계약 먼저(커밋 ①)**: A gr:284 뒤 「(T082 보정 2026-12-08) `platform/openfga` 렌더(검사 16 FGA)」 ⓪–⑮ · B gr 허용 목록 `openfga` 행 · C · D np `allow-kube-api` 10 → 11 ns(identity = operator 파드만 · 정책 spec 정확 · 노드:6443 배타) · E dm `kv/platform/openfga/preshared` 생성 · 게이트 · 회전 규칙 · F dm env 사본 교체 절차. G · H(`JT_PLACEHOLDER_EXEMPT` 값)는 커밋 ②-P2.
+- **이어받는 것**(커밋 ① 뒤): 리허설-a(Docker postgres:18 + openfga v1.23.0 · verify-full · VD-T082-ro · log) · 리허설-b1(fga v0.9.0 실물 캡처 · `$fgaExeSha`) → Codex 빌드 M0–M4(모노레포 — 디스패치 전 샌드박스 네트워크 설정 키 확인) → 컨트롤러 독립 리뷰 → 커밋 ② → (PR-A #66 머지 뒤) G1 · G2 → gitops PR-1 · PR-2 → 라이브 L1–L7. 받아들인 것: N-6(⑭ 배타 범위) · N-11(선점 = 가용성만) · N-12(좁힌 Role 첫 실증 = L3 · VD-T082-op).

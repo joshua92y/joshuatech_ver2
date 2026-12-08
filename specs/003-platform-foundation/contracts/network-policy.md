@@ -33,7 +33,7 @@
 | `default-deny` | `policyTypes: [Ingress, Egress]`, `podSelector: {}`, 규칙 없음 | `kube-system` 제외 13 ns |
 | `allow-dns` | egress → `kube-system` `k8s-app=kube-dns` 53/UDP·53/TCP | `kube-system` 제외 13 ns |
 | `allow-same-namespace` | ingress·egress 모두 `podSelector: {}` ← / → 같은 ns(`namespaceSelector`로 자기 ns 라벨) | `argocd` · `data` · `cnpg-system` · `external-secrets` · `cert-manager` · `monitoring` · `identity` (7) |
-| `allow-kube-api` | egress → `ipBlock <노드 A private IP>/32` 6443 | `argocd` · `vault` · `external-secrets` · `cert-manager` · `cnpg-system` · `data` · `monitoring` · `system-upgrade` · `reloader` · `cloudflared` (10) |
+| `allow-kube-api` | egress → `ipBlock <노드 A private IP>/32` 6443 | `argocd` · `vault` · `external-secrets` · `cert-manager` · `cnpg-system` · `data` · `monitoring` · `system-upgrade` · `reloader` · `cloudflared` · `identity`(**`openfga-operator` 파드만** — `podSelector` = `app.kubernetes.io/name=openfga-operator` · `app.kubernetes.io/instance=openfga` · T082 보정 2026-12-08: OpenFGA 마이그레이션 operator(사용자 결정 2026-12-08 — `design/t082-design.md` §0-1 Q2)가 Deployment · Job · ConfigMap · Lease · Event API를 쓴다 · Authentik · OpenFGA 서버 · 마이그레이션 Job 파드는 이 정책에 들지 않는다 · 정책 spec · 노드:6443 배타 · 라벨 대조 = contracts/gitops-repo.md §validate.yml 4 「(T082)」 줄 ⑭) (11) |
 | `allow-apiserver-webhook` | ingress ← `ipBlock <노드 A private IP>/32` **및**(webhook 행 한정) `ipBlock <노드 A flannel 터널 장치 주소>/32`, ns마다 포트 지정 | `cert-manager` 10250 · `external-secrets` 10250 · `cnpg-system` 9443 · `vault` 8200 |
 
 조건부 2종:
@@ -125,7 +125,7 @@ egress:
 | `cloudflared` | 노드 B private IP | 22 | `ssh-b.joshuatech.dev` 터널 |
 | 노드 A private IP | `vault` | 8200 | `kubectl port-forward`(운영자 seal 확인 · `platform-backup.sh` Raft 스냅샷) — `allow-apiserver-webhook` |
 | 노드 A private IP **및** 노드 A flannel 터널 장치 주소 | `cert-manager` · `external-secrets` · `cnpg-system` | 10250 · 10250 · 9443 | API 서버 → admission webhook(pod IP 직접 dial — 위 각주) — `allow-apiserver-webhook` |
-| 위 10 ns | 노드 A private IP | 6443 | K8s API — `allow-kube-api` |
+| 위 11 ns(`identity`는 `openfga-operator` 파드만 — T082 보정 2026-12-08) | 노드 A private IP | 6443 | K8s API — `allow-kube-api` |
 
 - **`identity`의 메일(SMTP 587/465) egress는 없다** — SP-1은 recovery 이메일을 쓰지 않고 enrollment 흐름도 없어 Authentik이 이메일을 발송하지 않는다(T081). 메일 발송이 생기는 SP에서 이 매트릭스에 행을 먼저 추가한다.
 
