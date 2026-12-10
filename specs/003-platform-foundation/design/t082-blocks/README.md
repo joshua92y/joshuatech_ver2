@@ -21,7 +21,7 @@ pwsh -NoProfile -File (Join-Path $blocks 'r1-fga-kv-judge.ps1')
 
 창 D를 열기 전 운영자가 Windows 설정에서 클립보드 기록과 기기 간 동기화를 확인한다. 정책을 읽을 수 없거나 기능이 켜져 있으면 블록이 보안 입력 전에 멈춘다. 창 D에는 기존 `~/.vault-token`이 없어야 한다. `VAULT_*`는 비어 있거나 `VAULT_ADDR=http://127.0.0.1:18200` 하나여야 한다. 운영자는 블록의 보안 입력 정지점에서만 root 토큰을 붙인다. 블록은 입력 직후 클립보드를 비우고, 종료 시 자신이 설정한 자격을 정리한다. root 토큰 · preshared · 데이터베이스 URI · 해시를 실행 인자, 파일, 채팅, 실행 기록에 옮기지 않는다.
 
-S0 · S1 · W′2는 Git Bash, jq, fga CLI v0.9.0 및 같은 체크아웃의 `infra/bootstrap/openfga-stores.sh`와 `packages/authz/model.fga`를 사용한다. 창 D에서 `JT_BASH`, `JT_JQ_BIN`, `JT_FGA_BIN`에 각 실행 파일의 정규화된 절대 경로를 지정한다. `.` 또는 `..` 마디나 겹친 구분자가 있으면 `STOP exe-path`로 멈춘다. fga.exe의 SHA-256 고정값은 `3b1afae6e16fe3cb4e1ea4f818adce0d63e44bdbe13bf315c02e74e64102349c`다. 이 값은 v0.9.0 릴리스 압축을 푼 실행 파일을 컨트롤러가 측정한 값이다.
+S0 · S1 · W′2는 Git Bash, jq, fga CLI v0.9.0 및 같은 체크아웃의 `infra/bootstrap/openfga-stores.sh`와 `packages/authz/model.fga`를 사용한다. 창 D에서 `JT_BASH`, `JT_JQ_BIN`, `JT_FGA_BIN`에 각 실행 파일의 정규화된 절대 경로를 지정한다. `.` 또는 `..` 마디나 겹친 구분자가 있으면 `STOP exe-path`로 멈춘다. fga.exe의 SHA-256 고정값은 `3b1afae6e16fe3cb4e1ea4f818adce0d63e44bdbe13bf315c02e74e64102349c`다. 이 값은 v0.9.0 릴리스 압축을 푼 실행 파일을 컨트롤러가 측정한 값이다. 세 실행 파일의 입수 · SHA-256 대조 · `JT_*` 설정은 [런북 §3 T082 「운영자 워크스테이션 준비물」](../../../../docs/runbooks/bootstrap.md#운영자-워크스테이션-준비물)을 따른다.
 
 ## 2. 실행 순서와 끝 줄
 

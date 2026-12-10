@@ -1423,6 +1423,26 @@ Certificate의 `spec.secretName`이 전이 전용 이름 `wildcard-joshuatech-de
 
 이 절은 커밋 ②의 운영 절차다. 표의 출력은 각 단계에서 **기대하는 결과**다. 라이브를 마친 뒤 **커밋 ③에서 실행 기록을 채운다**. 블록 원본은 `specs/003-platform-foundation/design/t082-blocks/`, 단계와 합격선은 [T082 설계 D12 · §1-4](../../specs/003-platform-foundation/design/t082-design.md)에 있다.
 
+#### 운영자 워크스테이션 준비물
+
+창 D를 열기 전에 저장소 체크아웃 밖의 운영자 관리 디렉터리에 도구를 준비한다. 아래 각 파일에 PowerShell의 `Get-FileHash -Algorithm SHA256 -LiteralPath '<파일의 절대 경로>'`를 실행한다. `Hash`가 해당 행의 값과 일치할 때만 다음 단계로 진행한다(대소문자 무관).
+
+| 파일 | 입수 및 확인 순서 | SHA-256 |
+|---|---|---|
+| `fga_0.9.0_windows_amd64.tar.gz` | [openfga/cli 릴리스 `v0.9.0`](https://github.com/openfga/cli/releases/tag/v0.9.0)에서 받아 `checksums.txt`의 해당 값과 대조한 뒤 압축을 푼다. Git Bash의 `tar`에 드라이브 문자가 있는 압축 파일 경로를 줄 때는 `--force-local`을 붙인다. | `730a6e3aa1999fbd1d58aa5a59bfa9332285c6c597231c6cd8963c4c45f9be2c` |
+| `fga.exe` | 위 압축에서 꺼낸 실행 파일을 블록 상수 `$fgaExeSha`와 대조한다. | `3b1afae6e16fe3cb4e1ea4f818adce0d63e44bdbe13bf315c02e74e64102349c` |
+| `jq-windows-amd64.exe` | [jqlang/jq 릴리스 `jq-1.8.1`](https://github.com/jqlang/jq/releases/tag/jq-1.8.1)(2025-07-01)에서 받아 `sha256sum.txt`의 해당 값과 대조한다. 1.7.x의 보안 문제가 1.8.0에서 수정됐으므로 1.7.x는 사용하지 않는다. | `23cb60a1354eed6bcc8d9b9735e8c7b388cd1fdcb75726b93bc299ef22dd9334` |
+
+Git Bash는 Git for Windows의 `usr/bin/bash.exe`를 사용한다. `bin/bash.exe`와 WSL bash는 제외한다. S0 · S1 · W′2를 실행할 때마다 새 창 D에서 아래 자리표시자를 실제 디렉터리의 정규화된 절대 경로로 바꿔 설정한다. 블록은 jq와 bash의 버전과 SHA-256을 기록한다.
+
+```powershell
+$env:JT_FGA_BIN = '<도구 디렉터리>\fga.exe'
+$env:JT_JQ_BIN = '<도구 디렉터리>\jq-windows-amd64.exe'
+$env:JT_BASH = '<Git for Windows 설치 디렉터리>\usr\bin\bash.exe'
+```
+
+#### 창 구성과 실행 순서
+
 | 창 | 누가 · 용도 | 열어 두는 동안 |
 |---|---|---|
 | C | 운영자는 새 창 C에서 `$kc = "$env:USERPROFILE\.kube\joshuatech-admin.yaml"`로 관리자 경로를 지정하고 `$env:KUBECONFIG = $kc`를 설정한다. `kubectl config current-context`의 출력이 `default`일 때만 `kubectl -n identity port-forward --address 127.0.0.1 svc/openfga <port>:8080`을 실행한다. | L4부터 W′2가 끝날 때까지. `<port>`는 빈 로컬 포트 번호로 바꾼다. 창 D의 `JT_FGA_PF_PORT`에도 같은 번호를 준다. |

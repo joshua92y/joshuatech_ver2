@@ -6275,3 +6275,11 @@ cert-manager는 TXT 조회 **전에** `followCNAMEs`를 돌린다. 그래서 이
   - 하네스(빌드 → R1 → R2): ci-authz-model 30 → 40 → 41 · openfga-stores 34 → 38 → 38 · 블록 186 → 267 → 318 · identity-tests 495 · cluster-tests 255 → 270 → 270 · T080 블록 852/852 그대로 · 실물 고아 리허설 `PASS B2-M3-02-child-orphan — 남은 자손 0`(R1 · R2 뒤 두 번)
   - 컨트롤러 직접 고침: 런북 창 C′도 창 C와 같은 `$kc` · `KUBECONFIG` · 컨텍스트 확인 꼴로(F09 4/4)
 - **이어받는 것**(빌드 1 뒤): 리허설-b2(새 볼륨 · 스크립트 2회 멱등 VD-T082-2 · 튜플 쓰기 응답 VD-T082-1 — 블록과 같은 허용 목록 env) · L1(R′ `pre` · W′1 — 운영자 · PR-1 머지 전 아무 때나) · PR-A #66 머지 뒤 G1 · G2 → PR-1.
+- **push · PR #2 CI**(12-08): `e6ed634..ae780ef` — 새 job `authz-model`(arm 실 러너) · gitleaks · identity-admin · test 등 모두 pass · GitGuardian 42864518(캡처 픽스처 `model-write.stdout`의 리허설 모델 ULID — 오탐 · 사용자 처리 12-10).
+- **리허설-b2**(12-08 실행 — 하위 에이전트 반환이 세션 종료로 유실 → 12-10 증거 파일로 재구성 `.superpowers/t082/evidence/rehearsal/b2/REPORT-b2.md`)
+  - VD-T082-2 통과: 새 볼륨 · 블록과 같은 허용 목록 env로 `status`(PLAN create:2 write:2) → `apply`(changes 4) → `apply`(changes 0 · MODEL same × 2) → `status`(PLAN create:0 write:0).
+  - VD-T082-1 통과: `on_duplicate: ignore` 중복 쓰기 200 × 2 · model id 생략 = 최신 모델 · 없는 store 쓰기 400(`latest_authorization_model_not_found`) · 읽기 200 빈 목록 — identity-admin `openfga.py`:37 · :48 · T073 설계 VD-T082-1 행과 일치(앱은 비 2xx를 outbound 오류로 다룬다).
+  - 시간 한도 통과: 서버만 멈추고 `JT_FGA_CALL_TIMEOUT_S=5` → 5.75 s `FAIL fga-timeout` · 남은 fga.exe · timeout.exe 0.
+  - env 최소: fga.exe에 필수는 `APPDATA` · `USERPROFILE`뿐(나머지는 하나씩 빼도 통과) — 허용 목록은 그대로 둔다(남은 값은 비밀 0 · Windows Go 프로그램의 `SYSTEMROOT` 의존 위험).
+  - R-14 확인: 튜플 쓰기 뒤 서버 로그 15줄에 합성 사용자 값(요청 본문 로그) · preshared 0.
+- **운영자 준비물**(12-10 · Codex 조각 M5 + 컨트롤러 README 한 줄 — Codex `apply_patch` 승인 요청 거절로 README 한 줄은 컨트롤러가 씀): 런북 §3 T082 「운영자 워크스테이션 준비물」 — fga `v0.9.0` `fga_0.9.0_windows_amd64.tar.gz`(sha256 `730a6e3a…be2c`) · `fga.exe`(`$fgaExeSha` `3b1afae6…349c`) · jq **1.8.1** `jq-windows-amd64.exe`(sha256 `23cb60a1…9334` · 2025-07-01 · 1.7.x 금지) · `JT_BASH` = Git for Windows `usr/bin/bash.exe` · `Get-FileHash` 대조 · 창 D의 `JT_*` 셋.
