@@ -6282,4 +6282,12 @@ cert-manager는 TXT 조회 **전에** `followCNAMEs`를 돌린다. 그래서 이
   - 시간 한도 통과: 서버만 멈추고 `JT_FGA_CALL_TIMEOUT_S=5` → 5.75 s `FAIL fga-timeout` · 남은 fga.exe · timeout.exe 0.
   - env 최소: fga.exe에 필수는 `APPDATA` · `USERPROFILE`뿐(나머지는 하나씩 빼도 통과) — 허용 목록은 그대로 둔다(남은 값은 비밀 0 · Windows Go 프로그램의 `SYSTEMROOT` 의존 위험).
   - R-14 확인: 튜플 쓰기 뒤 서버 로그 15줄에 합성 사용자 값(요청 본문 로그) · preshared 0.
+- **gitops G1+G2**(12-10 · 편차: PR-A #66 머리 `e1002c7` 위 브랜치 `t082/openfga-g1` · worktree `.superpowers/t082/gitops-g` — PR-A 머지 뒤 rebase · PR-1은 머지 뒤)
+  - 빌드: Codex(g12 · g12b · g12c — 2시간 한도로 두 번 끊김 · 질문 둘에 컨트롤러 답: 저장소 자체 하네스의 `tests/.tmp` 내부 동작 허용 · D4 원문 그대로) → 렌더 9객체 10,762 B sha `343bd2b1…2d04` = D4-6.
+  - Codex 샌드박스 실측: `-c sandbox_workspace_write.network_access=true`여야 네트워크(그 없이는 샌드박스 도우미 실패) · Go 도구(helm · kubeconform)만 되고 Git curl(schannel)은 `SEC_E_NO_CREDENTIALS` → validate.sh 15.0 · 16.0 받기는 컨트롤러가 샌드박스 밖에서.
+  - 독립 리뷰 `wf_9921dd1c-eaf`(렌즈 5 + 반박 5): 지적 28 · 확인 26 · **막음 1 = 16.14가 NetworkPolicy의 명시적 null(`to` · `ports` · `endPort` · `protocol`)을 「닿지 않음」으로 판정**(세 렌즈 독립 · 실행 재현 · kubeconform · 5.3도 통과) · ReplicationController 누락 · 커밋된 `charts/` 캐시로 16.0 우회 · ClusterExternalSecret 누락 · 문서 수치.
+  - 사용자 결정(12-10): Codex 사용량 한도로 고침 회차가 끊긴 때 「왜 코덱스가 하고 있었어? 클로드가 해」 → **빌드 담당 = Claude**(infra-builder · opus). 고침 G-R1(Codex 반쯤 덩어리 대조 · 정리) → 고침 확인 `wf_fb5357ce-e17`(R1 전부 닫힘 · 새 low 4) → 고침 G-R2.
+  - **계약 먼저**: 계약 A 줄(gitops-repo.md)에 「(T082 보정 2026-12-10)」 — ⓪ `charts/` 아래 Git 추적 파일 · 인덱스 못 읽음 · Git 밖 사본의 `charts/` = 실패 · ⑬ · ⑮ ClusterExternalSecret(`spec.externalSecretSpec` · 실효 이름) · ⑭ 명시적 null = 키 없음 · `spec.egress: null` = 규칙 0 · 이름 포트 · 읽을 수 없는 포트 · cidr = 덮음(IPv6만 노드 아님) · ⑮ ReplicationController.
+  - 결과: fga- 251 사례 · 루트 validate PASS 56 · FAIL 0 · WARN 4(기존 system-upgrade digest) · 렌더 sha 그대로 · validate job 한도 40분(추정 ≈ 31분 · 여유 ≈ 38분 50초).
+  - 받아들인 잔여(계약 ⑮ 문면 밖 — T116 강화 후보): operator SA 차용 · SA 토큰 Secret · `openfga` 이름 예약 · 런타임 이름 선점(N-11). 범위 밖 발견: T080 검사 15.0에도 같은 커밋 차트 캐시 구멍(PR-A — T080 후속).
 - **운영자 준비물**(12-10 · Codex 조각 M5 + 컨트롤러 README 한 줄 — Codex `apply_patch` 승인 요청 거절로 README 한 줄은 컨트롤러가 씀): 런북 §3 T082 「운영자 워크스테이션 준비물」 — fga `v0.9.0` `fga_0.9.0_windows_amd64.tar.gz`(sha256 `730a6e3a…be2c`) · `fga.exe`(`$fgaExeSha` `3b1afae6…349c`) · jq **1.8.1** `jq-windows-amd64.exe`(sha256 `23cb60a1…9334` · 2025-07-01 · 1.7.x 금지) · `JT_BASH` = Git for Windows `usr/bin/bash.exe` · `Get-FileHash` 대조 · 창 D의 `JT_*` 셋.
