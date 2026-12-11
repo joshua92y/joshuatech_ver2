@@ -1278,7 +1278,8 @@ try {
     # 최상위 블록 키워드 행 직전까지다(tofu fmt 정렬 전제 — fmt -check와 validate-vault-1이 그 전제를 지킨다). 중괄호 균형은 세지 않는다.
     # 0회 단언은 파일이 비어 있으면 공허해지므로 양성 앵커(해당 리소스 블록이 정확히 1개)를 함께 요구한다(fail closed).
     # 계약: contracts/gitops-repo.md §ClusterSecretStore(마운트 kv · role 이름 = SA 이름 · audience vault · TTL 1h/4h) + 설계 D4(role 6)·
-    #       D5(vault_audit 0)·D8(kv 값 리소스 0) + T076 설계 D2-2(e2e-reader 두 경로 · eso-platform deny 두 줄 — UD-15). 비교는 전부 ordinal.
+    #       D5(vault_audit 0)·D8(kv 값 리소스 0) + T076 설계 D2-2(e2e-reader 두 경로 · eso-platform deny 두 줄 — UD-15) + T099 보정 2026-12-11(eso-platform grafana-cloud deny
+    #       둘째 쌍 — vt-14 · vt-14b). 비교는 전부 ordinal.
     $vaultExpectedRoles = @('eso-platform', 'eso-dev', 'eso-prod', 'eso-data', 'vault-backup', 'e2e-reader')
     $vaultEsoDataPaths = @(
         'kv/data/dev/db/*', 'kv/data/dev/kafka/*', 'kv/data/dev/dragonfly/*', 'kv/data/dev/openfga/*', 'kv/data/dev/authentik/webhooks/*',
@@ -1573,12 +1574,16 @@ try {
         Assert 'vt-13: eso-data heredoc lists exactly 20 path lines whose set equals the 10 kv/data + 10 kv/metadata enumerated paths (dev|prod x db, kafka, dragonfly, openfga, authentik/webhooks); no kv/data/dev/*, kv/data/prod/*, or kv/(data|metadata)/+/ wildcard [tf-text]' ($bad.Count -eq 0) "bad: $($bad -join ' | ')"
     }
 
-    # vt-14 · vt-14b (T076 설계 D2-2 · UD-15): 「capabilities 정확히 ["read"]」 규칙의 예외는 정확히 하나 — eso-platform의 deny 두 줄
-    # (`kv/data/platform/access/*` · `kv/metadata/platform/access/*`). 「ESO 밖」(tester Access 서비스 토큰 `kv/platform/access/*`)을 관례가
-    # 아니라 Vault ACL로 강제한다 — 첫 glob이 더 뒤에 있는(= 더 긴) 경로 규칙이 이기므로 나머지 `platform/*` 읽기는 그대로다.
-    # 경로와 capabilities는 줄 단위로 짝지어 본다: 정책 줄은 한 줄 꼴 `path "<p>" { capabilities = [<c>] }`만 받는다(다른 꼴 = FAIL).
+    # vt-14 · vt-14b (T076 설계 D2-2 · UD-15 · T099 보정 2026-12-11): 「capabilities 정확히 ["read"]」 규칙의 예외는 eso-platform의 deny
+    # 두 쌍(네 줄)뿐이다(계약 contracts/gitops-repo.md §ClusterSecretStore vault-platform 행):
+    #   (1) `kv/data/platform/access/*` · `kv/metadata/platform/access/*` — tester Access 서비스 토큰 `kv/platform/access/*`(UD-15 · T076)
+    #   (2) `kv/data/platform/grafana-cloud/*` · `kv/metadata/platform/grafana-cloud/*` — Grafana 스택 Admin 서비스 계정 토큰 · Discord
+    #       webhook(T099 — infra/grafana 전용). glob은 하위 경로만 덮으므로 Alloy가 읽는 `kv/platform/grafana-cloud` 자체는 read 그대로다.
+    # 둘 다 「ESO 밖」(data-model §8)을 관례가 아니라 Vault ACL로 강제한다 — 첫 glob이 더 뒤에 있는(= 더 긴) 경로 규칙이 이기므로 나머지
+    # `platform/*` 읽기는 그대로다. 경로와 capabilities는 줄 단위로 짝지어 본다: 정책 줄은 한 줄 꼴 `path "<p>" { capabilities = [<c>] }`만
+    # 받는다(다른 꼴 = FAIL).
     $vaultDenyPolicy = 'eso-platform'
-    $vaultDenyPaths = @('kv/data/platform/access/*', 'kv/metadata/platform/access/*')
+    $vaultDenyPaths = @('kv/data/platform/access/*', 'kv/metadata/platform/access/*', 'kv/data/platform/grafana-cloud/*', 'kv/metadata/platform/grafana-cloud/*')
     Test-Group 'vt-14' {
         $bad = @()
         $capRx = [regex]'capabilities[ \t]*=[ \t]*\[([^\]]*)\]'
@@ -1602,14 +1607,14 @@ try {
                 $excCap = [string]::Equals($c, '"deny"', [StringComparison]::Ordinal)
                 $excPath = (@($vaultDenyPaths | Where-Object { [string]::Equals($_, $p, [StringComparison]::Ordinal) }).Count -eq 1)
                 if ($excPolicy -and $excCap -and $excPath) { $denySeen += $p }
-                else { $bad += "policy '$n': path `"$p`" capabilities [$c] (want exactly [`"read`"]; the only exception is $vaultDenyPolicy [`"deny`"] on $($vaultDenyPaths -join ' and '))" }
+                else { $bad += "policy '$n': path `"$p`" capabilities [$c] (want exactly [`"read`"]; the only exceptions are $vaultDenyPolicy [`"deny`"] on $($vaultDenyPaths -join ', '))" }
             }
             $seen += "$n=$($caps.Count)"
         }
         if ($denySeen.Count -ne $vaultDenyPaths.Count) { $bad += "$vaultDenyPolicy deny lines=$($denySeen.Count) (want exactly $($vaultDenyPaths.Count))" }
         $d = Get-SetDiff $vaultDenyPaths $denySeen
         if (-not $d.equal) { $bad += "$vaultDenyPolicy deny path set mismatch: missing=[$($d.missing -join ', ')] extra=[$($d.extra -join ', ')]" }
-        Assert 'vt-14: every capabilities list in eso-platform, eso-dev, eso-prod, eso-data, e2e-reader, vault-backup is exactly ["read"] (ordinal on the bracket content -- not a subset check), one per one-line path block -- with exactly one exception: eso-platform ["deny"] on exactly kv/data/platform/access/* and kv/metadata/platform/access/* (a deny in another policy, on another path, or a different deny line count = FAIL; UD-15) [tf-text]' ($bad.Count -eq 0) "lists: $($seen -join ', '); deny: [$($denySeen -join ', ')]; bad: $($bad -join ' | ')"
+        Assert 'vt-14: every capabilities list in eso-platform, eso-dev, eso-prod, eso-data, e2e-reader, vault-backup is exactly ["read"] (ordinal on the bracket content -- not a subset check), one per one-line path block -- the only exceptions are two deny pairs (four lines), all eso-platform ["deny"]: kv/data/platform/access/* and kv/metadata/platform/access/* (UD-15), kv/data/platform/grafana-cloud/* and kv/metadata/platform/grafana-cloud/* (T099) (a deny in another policy, on another path, or a different deny line count = FAIL) [tf-text]' ($bad.Count -eq 0) "lists: $($seen -join ', '); deny: [$($denySeen -join ', ')]; bad: $($bad -join ' | ')"
     }
 
     Test-Group 'vt-14b' {
@@ -1618,7 +1623,9 @@ try {
             'path "kv/data/platform/*" { capabilities = ["read"] }',
             'path "kv/metadata/platform/*" { capabilities = ["read"] }',
             'path "kv/data/platform/access/*" { capabilities = ["deny"] }',
-            'path "kv/metadata/platform/access/*" { capabilities = ["deny"] }'
+            'path "kv/metadata/platform/access/*" { capabilities = ["deny"] }',
+            'path "kv/data/platform/grafana-cloud/*" { capabilities = ["deny"] }',
+            'path "kv/metadata/platform/grafana-cloud/*" { capabilities = ["deny"] }'
         )
         $lines = @()
         if (-not $vaultPolicyBodies.ContainsKey($vaultDenyPolicy)) { $bad += "policy '$vaultDenyPolicy' heredoc not found" }
@@ -1630,7 +1637,7 @@ try {
             $d = Get-SetDiff $want $lines
             if (-not $d.equal) { $bad += "line set mismatch: missing=[$($d.missing -join ' ; ')] extra=[$($d.extra -join ' ; ')]" }
         }
-        Assert 'vt-14b: eso-platform heredoc is exactly these 4 lines (trimmed, ordinal set): read kv/data/platform/*, read kv/metadata/platform/*, deny kv/data/platform/access/*, deny kv/metadata/platform/access/* -- the deny pair keeps kv/platform/access/* (tester Access service tokens) outside ESO by Vault ACL, the longer path rule winning over platform/* (UD-15) [tf-text]' ($bad.Count -eq 0) "bad: $($bad -join ' | ')"
+        Assert 'vt-14b: eso-platform heredoc is exactly these 6 lines (trimmed, ordinal set): read kv/data/platform/*, read kv/metadata/platform/*, deny kv/data/platform/access/*, deny kv/metadata/platform/access/*, deny kv/data/platform/grafana-cloud/*, deny kv/metadata/platform/grafana-cloud/* -- the two deny pairs keep kv/platform/access/* (tester Access service tokens, UD-15) and kv/platform/grafana-cloud/* (Grafana Admin service account token and Discord webhook, T099) outside ESO by Vault ACL, the longer path rule winning over platform/* [tf-text]' ($bad.Count -eq 0) "bad: $($bad -join ' | ')"
     }
 
     Test-Group 'vt-15' {
