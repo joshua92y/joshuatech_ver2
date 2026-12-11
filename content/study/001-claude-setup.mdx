@@ -6,7 +6,7 @@ updatedDate: 2026-08-27
 tags: ["claude-code", "spec-kit", "superpowers", "spec-driven-development", "hooks"]
 series: "sp-0-claude-setup"
 seriesOrder: 1
-draft: true
+draft: false
 change: "001-claude-setup"
 sources:
   - { title: "spec", path: "specs/001-claude-setup/spec.md" }
@@ -32,7 +32,7 @@ v1 포트폴리오는 Django·FastAPI·Next.js를 기술 계층으로 쪼갠 "�
 
 | 선택지 | 결과 | 이유 |
 |---|---|---|
-| egenauto 컨벤션 상속 | 기각 | superpowers와 이중 구조, 학습·자동화 부재 |
+| 이전 저장소의 자체 컨벤션(Planner/Builder/Tester/Reviewer) 상속 | 기각 | superpowers와 이중 구조, 학습·자동화 부재 |
 | superpowers 단독 | 기각 | E2E 테스터·거버넌스 게이트 부재, Spec Kit 산출물 표준 상실 |
 | Spec Kit 단독(`/speckit-implement`) | 기각 | 리뷰 루프·서브에이전트·커밋 규율이 없음 |
 | **Spec Kit + superpowers + 프로젝트 게이트** | 채택 | 표준 산출물과 검증된 실행 루프를 동시에 확보 |

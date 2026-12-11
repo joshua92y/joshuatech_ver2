@@ -48,8 +48,11 @@
 # 계약 요약(contracts/network-policy.md · gitops-repo.md · tasks.md T031 문면):
 #   nodes-1..3  노드 정확히 2·전부 Ready, 라벨 role=platform / role=data 하나씩, svccontroller.k3s.cattle.io/enablelb=true는 platform 노드만
 #   argo-1..4   applications 전부 Synced/Healthy($argoExcludedApps 제외), appproject default sourceRepos·destinations 빈 배열,
-#               appproject dev·prod namespaceResourceBlacklist ⊇ {NetworkPolicy, ResourceQuota, LimitRange, Role, RoleBinding, ServiceAccount}
-#               (group도 대조: networking.k8s.io / "" / rbac.authorization.k8s.io, '*' 허용),
+#               appproject dev·prod(argo-3 — Get-AppProjectKindProblems): namespaceResourceWhitelist = 정확히 ""/ConfigMap · ""/Service ·
+#               apps/Deployment · batch/Job · batch/CronJob · networking.k8s.io/Ingress · external-secrets.io/ExternalSecret · traefik.io/Middleware
+#               (group까지 정확 — 빠짐 · 목록 밖(와일드카드 포함) · 중복은 FAIL · T075 보정 2026-11-17 · 계약 gitops-repo.md §Application 규약
+#               AppProject 행 · gitops GP-1 머지 전 라이브는 목록이 없어 FAIL이 정상) + namespaceResourceBlacklist ⊇ {NetworkPolicy, ResourceQuota,
+#               LimitRange, Role, RoleBinding, ServiceAccount}(둘째 겹 — group도 대조: networking.k8s.io / "" / rbac.authorization.k8s.io, '*' 허용),
 #               argocd.argoproj.io/sync-options = "Delete=false,Prune=false"(정확 일치) — 범위별로 나눈다(T049 테스터 발견 2026-10-07):
 #   argo-4      US2 범위: ns vault의 PVC 전부 + 그룹 cert-manager.io · external-secrets.io(또는 .<그룹>으로 끝남) CRD 전부. 항목 0개도 FAIL
 #   argo-4-cnpg-crd  그룹 cnpg.io CRD 전부(게이트 platform-cnpg · T052)    argo-4-pg-main  ns data Cluster pg-main(platform-cnpg-cluster · T053)
@@ -78,11 +81,13 @@
 #               templateFrom 없음·mergePolicy 미사용·store k8s-data-ca)으로 증명한다.
 #   ns-1..2     네임스페이스 14개 전부 존재, observability 없음
 #   psa-1..2    pod-security.kubernetes.io/enforce = 표(14, kube-system 포함), warn·audit = enforce와 같은 레벨
-#   np-set-1..5 default-deny(13)·allow-dns(13)·allow-same-namespace(정확히 7)·allow-kube-api(정확히 10)·allow-apiserver-webhook(정확히 4 ns,
+#   np-set-1..5 default-deny(13)·allow-dns(13)·allow-same-namespace(정확히 7)·allow-kube-api(정확히 11)·allow-apiserver-webhook(정확히 4 ns,
 #               ns별로 ① 계약 포트 규칙의 ports 집합 = {그 포트} 정확 일치(여분 포트·endPort 포트 범위 FAIL) ② 계약 포트를 갖지 않은 ingress 규칙 0개
 #               (ports 없는 규칙 = 전 포트 개방도 FAIL) ③ 출발 ipBlock cidr 집합이 노드 A에서 유도한 기대 집합과 정확 일치 —
 #               webhook 3 ns는 {private/32, flannel/32}, vault 8200은 {private/32}. protocol은 계약에 없어 검사하지 않는다.
 #               주소는 상수가 아니라 노드 객체에서 유도한다(§6 Resolve-NodeAWebhookSources 주석)
+#   np-set-4b   identity의 allow-kube-api는 openfga-operator 라벨 둘만 선택하고 노드 A private/32의 TCP 6443만 연다.
+#               같은 ns의 다른 정책에서 같은 목적지·포트를 여는 규칙이 있으면 FAIL(contracts/gitops-repo.md 검사 16 ⑭).
 #   np-cond-1..2 deny-imds는 kube-system 전용(클러스터 전체 1개), allow-imds는 vault 전용
 #   np-1        kube-system의 NetworkPolicy 집합 = {deny-imds}(default-deny 없음)
 #   np-2        ② 매트릭스 행 도달 — assert Job 성공(status.succeeded ≥ 1) + logs 읽기 가능; 나머지 행은 운영자 수동
@@ -102,10 +107,10 @@
 #               --reload-strategy=annotations] — 집합 비교가 아닌 이유: 값 없는 플래그가 뒤 인자를 삼키는 경우(--namespaces=… 소실 → 전역 모드) · 중복 플래그 합침(StringSlice) 방지
 #   backup-1..3 joshuatech-backup-platform k3s/ · vault/ 에 24h 내 .age 오브젝트 ≥ 1, 비-.age(평문) 오브젝트 0
 #
-# 단언 수: 55 = gate 3 + nodes 3 + argo 9 + vault 2 + eso 4 + ca 1 + ns 2 + psa 2 + np-set 5 + np-cond 2 + np 14 + mon 1 + limits 2 +
+# 단언 수: 56 = gate 3 + nodes 3 + argo 9 + vault 2 + eso 4 + ca 1 + ns 2 + psa 2 + np-set 6 + np-cond 2 + np 14 + mon 1 + limits 2 +
 #          reloader 2 + backup 3 (argo 9 = argo-1, argo-2, argo-3, argo-4, argo-4-cnpg-crd, argo-4-pg-main, argo-4-strimzi, argo-4-dragonfly, argo-5;
 #          np 14 = np-1, np-2-data-assert, np-2-kafka-assert, np-2-authz-assert, np-2-manual, np-3, np-3-live,
-#          np-4, np-4-live, np-5, np-5-live, np-6, np-6-live, np-7). live/manual 5개는 항상 SKIP이므로 PASS 후보는 50, 그중 단계별
+#          np-4, np-4-live, np-5, np-5-live, np-6, np-6-live, np-7). live/manual 5개는 항상 SKIP이므로 PASS 후보는 51, 그중 단계별
 #          SKIP 게이트는 ca-1 · np-2-* 3 · limits-* 2 · mon-1 · argo-4-* 4 의 11개.
 #
 # 매개변수: -TasksMdPath <파일> — argo-4-* 게이트가 읽는 tasks.md를 바꾼다(단위 테스트 tests/scripts/cluster-tests.tests.ps1이 픽스처를
@@ -148,7 +153,7 @@ $nsPsa = [ordered]@{
 $ns14 = @($nsPsa.Keys | ForEach-Object { "$_" })
 $ns13 = @($ns14 | Where-Object { -not [string]::Equals($_, 'kube-system', [StringComparison]::Ordinal) })
 $sameNs7 = @('argocd', 'data', 'cnpg-system', 'external-secrets', 'cert-manager', 'monitoring', 'identity')
-$kubeApi10 = @('argocd', 'vault', 'external-secrets', 'cert-manager', 'cnpg-system', 'data', 'monitoring', 'system-upgrade', 'reloader', 'cloudflared')
+$kubeApi11 = @('argocd', 'vault', 'external-secrets', 'cert-manager', 'cnpg-system', 'data', 'monitoring', 'system-upgrade', 'reloader', 'cloudflared', 'identity')
 $webhook4 = [ordered]@{ 'cert-manager' = 10250; 'external-secrets' = 10250; 'cnpg-system' = 9443; 'vault' = 8200 }
 # 그중 진짜 admission webhook 행(API 서버가 엔드포인트 pod IP로 직접 dial) — 출발 집합에 노드 A flannel 터널 장치 주소가 더 붙는다.
 # vault 8200 행은 webhook이 아니라 port-forward 도착 경로라 출발이 노드 A private IP 하나뿐이다(계약 §기본 5종 각주).
@@ -162,6 +167,14 @@ $storeVaultAudience = 'vault'            # vault store의 serviceAccountRef.audi
 # (터널 자격은 SSH·K8s API의 유일한 경로라 운영자 잠금). 목록 자체가 계약이다: gitops `secrets/<ns>/externalsecret-<name>.yaml`.
 $adoptedExternalSecrets = @('cert-manager/cloudflare-dns-token', 'cloudflared/cloudflared-tunnel')
 $caMirrorKeys = @('pg-main-ca', 'jt-kafka-cluster-ca-cert')
+# AppProject dev/prod namespaceResourceWhitelist(T075 보정 2026-11-17 — 계약 gitops-repo.md §Application 규약 AppProject 행): 정확히 이 8쌍
+# (group까지 정확 · core = ""). 목록 밖 kind(TLSOption · TLSStore · IngressRoute · Secret · PVC …)는 sync가 실패한다.
+$whitelistPairs = @(
+    @{ group = ''; kind = 'ConfigMap' }, @{ group = ''; kind = 'Service' }, @{ group = 'apps'; kind = 'Deployment' }, @{ group = 'batch'; kind = 'Job' },
+    @{ group = 'batch'; kind = 'CronJob' }, @{ group = 'networking.k8s.io'; kind = 'Ingress' }, @{ group = 'external-secrets.io'; kind = 'ExternalSecret' },
+    @{ group = 'traefik.io'; kind = 'Middleware' }
+)
+# namespaceResourceBlacklist(둘째 겹 — 허용 목록과 함께 그대로 둔다)
 $blacklistKinds = @('NetworkPolicy', 'ResourceQuota', 'LimitRange', 'Role', 'RoleBinding', 'ServiceAccount')
 # namespaceResourceBlacklist 항목의 group(정확 일치; '*'도 허용). core 그룹은 "" (JSON에 group 키가 없으면 ""로 본다)
 $blacklistGroups = @{ 'NetworkPolicy' = 'networking.k8s.io'; 'ResourceQuota' = ''; 'LimitRange' = ''; 'ServiceAccount' = ''; 'Role' = 'rbac.authorization.k8s.io'; 'RoleBinding' = 'rbac.authorization.k8s.io' }
@@ -531,25 +544,56 @@ ClusterAssert 'argo-2' {
     if ($repos.Count -eq 0 -and $dests.Count -eq 0) { return @('PASS', 'AppProject default: sourceRepos=[] destinations=[]') }
     return @('FAIL', "AppProject default not neutralized: sourceRepos=$($repos.Count) destinations=$($dests.Count)")
 }
+# 표시 전용 <group>/<kind>: core 그룹("")은 계약 표기 ""로, [A-Za-z0-9.*-] 밖 글자가 든 group은 작은따옴표로 감싸 보인다(group 글자 그대로
+#   '""'가 core처럼 보이지 않게). 판정 비교에는 쓰지 않는다 — 비교 키는 Get-AppProjectKindProblems의 group 원문 + TAB + kind다(수정 라운드 1 RB-2).
+function Format-GroupKind([string]$group, [string]$kind) {
+    $g = if ($group.Length -eq 0) { '""' } elseif ([regex]::IsMatch($group, '\A[A-Za-z0-9.*-]+\z')) { $group } else { "'" + $group.Replace("'", "''") + "'" }
+    return "$g/$kind"
+}
+# argo-3 판정(AppProject 객체 하나 → 문제 문자열 배열, 없으면 빈 배열 — kubectl 없음): namespaceResourceWhitelist가 정확히 $whitePairs
+#   (group까지 정확 — 빠짐 · 목록 밖(와일드카드 '*' 포함) · 중복은 문제 · T075 보정 2026-11-17)이고 namespaceResourceBlacklist ⊇ $blackKinds
+#   (group 정확 일치 또는 '*' — 둘째 겹, 예전 규칙 그대로). JSON에 group 키가 없거나 null이면 ""(core)로 본다. 비교는 group · kind 원문(ordinal)이다.
+function Get-AppProjectKindProblems($p, [string]$name, $whitePairs, $blackKinds, $blackGroups) {
+    $bad = @()
+    $want = [System.Collections.Generic.List[string]]::new(); $show = [System.Collections.Generic.Dictionary[string, string]]::new([StringComparer]::Ordinal)
+    foreach ($w in @($whitePairs)) { $k = "$([string]$w.group)`t$([string]$w.kind)"; $want.Add($k); $show[$k] = Format-GroupKind ([string]$w.group) ([string]$w.kind) }
+    $seen = [System.Collections.Generic.List[string]]::new(); $extra = @(); $dup = @()
+    foreach ($e in @(PropArr $p @('spec', 'namespaceResourceWhitelist'))) {
+        $g = Prop $e 'group'; $gs = if ($null -eq $g) { '' } else { [string]$g }; $ks = [string](Prop $e 'kind')
+        $key = "$gs`t$ks"
+        if ($seen.Contains($key)) { if (-not (Contains $dup (Format-GroupKind $gs $ks))) { $dup += Format-GroupKind $gs $ks }; continue }
+        $seen.Add($key)
+        if (-not $want.Contains($key)) { $extra += Format-GroupKind $gs $ks }
+    }
+    $missing = @($want | Where-Object { -not $seen.Contains([string]$_) } | ForEach-Object { $show[$_] })
+    $parts = @()
+    if ($missing.Count -gt 0) { $parts += "missing $($missing -join ', ')" }
+    if ($extra.Count -gt 0) { $parts += "outside the list $($extra -join ', ')" }
+    if ($dup.Count -gt 0) { $parts += "duplicated $($dup -join ', ')" }
+    if ($parts.Count -gt 0) { $bad += "AppProject ${name}: namespaceResourceWhitelist is not exactly the $($want.Count) contract kinds ($($parts -join '; '))" }
+    $entries = @(PropArr $p @('spec', 'namespaceResourceBlacklist'))
+    $missingBlack = @()
+    foreach ($kind in @($blackKinds)) {
+        $wantGroup = [string]$blackGroups[$kind]
+        $hit = @($entries | Where-Object {
+                $g = Prop $_ 'group'; $gs = if ($null -eq $g) { '' } else { [string]$g }
+                (Eq ([string](Prop $_ 'kind')) $kind) -and ((Eq $gs $wantGroup) -or (Eq $gs '*')) })
+        if ($hit.Count -eq 0) { $missingBlack += "$kind(group '$wantGroup' or '*')" }
+    }
+    if ($missingBlack.Count -gt 0) { $bad += "AppProject ${name}: namespaceResourceBlacklist missing $($missingBlack -join ', ')" }
+    return @($bad)
+}
 ClusterAssert 'argo-3' {
     $bad = @()
     foreach ($name in @('dev', 'prod')) {
         $p = Get-KubeOne 'argocd' 'appprojects.argoproj.io' $name
         if ($null -eq $p) { $bad += "AppProject $name not found"; continue }
-        $entries = @(PropArr $p @('spec', 'namespaceResourceBlacklist'))
-        $missing = @()
-        foreach ($kind in $blacklistKinds) {
-            $wantGroup = [string]$blacklistGroups[$kind]
-            $hit = @($entries | Where-Object {
-                    $g = Prop $_ 'group'; $gs = if ($null -eq $g) { '' } else { [string]$g }
-                    (Eq ([string](Prop $_ 'kind')) $kind) -and ((Eq $gs $wantGroup) -or (Eq $gs '*')) })
-            if ($hit.Count -eq 0) { $missing += "$kind(group '$wantGroup' or '*')" }
-        }
-        if ($missing.Count -gt 0) { $bad += "AppProject ${name}: namespaceResourceBlacklist missing $($missing -join ', ')" }
+        $bad += @(Get-AppProjectKindProblems $p $name $whitelistPairs $blacklistKinds $blacklistGroups)
     }
     if ($bad.Count -gt 0) { return @('FAIL', ($bad -join '; ')) }
-    return @('PASS', "AppProject dev/prod namespaceResourceBlacklist covers $($blacklistKinds -join ', ') with matching group")
-}
+    $pairs = @($whitelistPairs | ForEach-Object { Format-GroupKind ([string]$_.group) ([string]$_.kind) })
+    return @('PASS', "AppProject dev/prod: namespaceResourceWhitelist exactly $($pairs -join ', ') (group included); namespaceResourceBlacklist covers $($blacklistKinds -join ', ') with matching group")
+} 1000
 # ---------- argo-4 계열: argocd.argoproj.io/sync-options = "Delete=false,Prune=false" (T049 harness-fix 설계 D1–D5) ----------
 # 왜 나눴나(T049 테스터 발견 2026-10-07): 예전 argo-4 한 단언이 US2 객체(Vault PVC · cert-manager · ESO CRD)와 아직 배포하지 않은 US3 객체
 #   (CNPG · Strimzi · Dragonfly)를 함께 봤고, 첫 조회(Cluster pg-main)의 "리소스 타입 없음" 예외가 단언 전체를 FAIL 한 줄로 끝내 뒤의
@@ -1009,7 +1053,7 @@ function Get-NsWithPolicy([string]$name) { return @(Get-NetworkPolicies | Where-
 #   출처 = T042 VD-W 운영자 실측(2026-09-09, 계약 각주에 기록) · T045 VD-19 재실측. 하네스는 podCIDR 유도값을 쓴다.
 # 노드 A 식별은 기존 단언 nodes-2·nodes-3과 같은 라벨 role=platform이며, control-plane 라벨로 한 번 더 대조한다.
 # 순수 함수(입력 = `kubectl get nodes` items): 유도 실패는 error 문자열 — SKIP·PASS 없이 fail closed.
-function Resolve-NodeAWebhookSources($nodes) {
+function Resolve-NodeAInternalIP($nodes) {
     $cands = @(@($nodes) | Where-Object { Eq ([string](Label $_ 'role')) 'platform' })
     if ($cands.Count -ne 1) { return @{ error = "expected exactly 1 node labelled role=platform, got $($cands.Count)" } }
     $a = $cands[0]
@@ -1019,7 +1063,12 @@ function Resolve-NodeAWebhookSources($nodes) {
     $ips = @(@(PropArr $a @('status', 'addresses')) | Where-Object { Eq ([string](Prop $_ 'type')) 'InternalIP' } | ForEach-Object { [string](Prop $_ 'address') })
     if ($ips.Count -ne 1) { return @{ error = "node A has $($ips.Count) status.addresses[type=InternalIP] entr(y|ies), expected exactly 1" } }
     if ($null -eq (ConvertTo-IpUInt $ips[0])) { return @{ error = 'node A InternalIP is not an IPv4 address' } }
-    $cidr = [string](PropPath $a @('spec', 'podCIDR'))
+    return @{ node = $a; ip = $ips[0] }
+}
+function Resolve-NodeAWebhookSources($nodes) {
+    $source = Resolve-NodeAInternalIP $nodes
+    if ($null -ne $source.error) { return $source }
+    $cidr = [string](PropPath $source.node @('spec', 'podCIDR'))
     $parts = if ([string]::IsNullOrWhiteSpace($cidr)) { @() } else { @($cidr.Split('/')) }
     if ($parts.Count -ne 2) { return @{ error = "node A .spec.podCIDR is absent or malformed (expected '<IPv4>/<1..32>')" } }
     $net = ConvertTo-IpUInt $parts[0]; $bits = 0
@@ -1029,7 +1078,7 @@ function Resolve-NodeAWebhookSources($nodes) {
     # 0xFFFFFFFF 리터럴은 int32 -1로 파싱되므로 10진수(Test-CidrContains와 같은 방식)
     $mask = ([uint64]4294967295 -shl (32 - $bits)) -band [uint64]4294967295
     if (($net -band $mask) -ne $net) { return @{ error = 'node A .spec.podCIDR has host bits set (not a network address) -- flannel device address cannot be derived' } }
-    $private = "$($ips[0])/32"; $flannel = "$($parts[0])/32"
+    $private = "$($source.ip)/32"; $flannel = "$($parts[0])/32"
     if (Eq $private $flannel) { return @{ error = 'node A InternalIP equals its podCIDR network address -- the two expected sources collapse into one' } }
     return @{ error = $null; private = $private; flannel = $flannel }
 }
@@ -1131,9 +1180,9 @@ ClusterAssert 'np-set-3' {
 }
 ClusterAssert 'np-set-4' {
     $have = @(Get-NsWithPolicy 'allow-kube-api')
-    if (-not (SetEq $have $kubeApi10)) { return @('FAIL', "allow-kube-api in [$((SortOrd $have) -join ', ')], expected exactly [$((SortOrd $kubeApi10) -join ', ')]") }
+    if (-not (SetEq $have $kubeApi11)) { return @('FAIL', "allow-kube-api in [$((SortOrd $have) -join ', ')], expected exactly [$((SortOrd $kubeApi11) -join ', ')]") }
     $bad = @()
-    foreach ($ns in $kubeApi10) {
+    foreach ($ns in $kubeApi11) {
         $p = Get-Policy $ns 'allow-kube-api'; $ok = $false
         foreach ($rule in @(PropArr $p @('spec', 'egress'))) {
             $has6443 = @(PropArr $rule @('ports') | Where-Object { Eq "$(Prop $_ 'port')" '6443' }).Count -gt 0
@@ -1143,7 +1192,63 @@ ClusterAssert 'np-set-4' {
         if (-not $ok) { $bad += "${ns}: no egress rule to <node A>/32 :6443" }
     }
     if ($bad.Count -gt 0) { return @('FAIL', ($bad -join '; ')) }
-    return @('PASS', 'allow-kube-api (egress <node A>/32:6443) in exactly the 10 contract ns')
+    return @('PASS', 'allow-kube-api (egress <node A>/32:6443) in exactly the 11 contract ns')
+}
+
+# 같은 egress 규칙 안에서 목적지와 포트가 모두 맞아야 한다. 생략·빈 목록은 제한이 없다.
+function Test-EgressReachesNodeApi($rule, [string]$nodeIP) {
+    $ports = @(PropArr $rule @('ports'))
+    $coversPort = $ports.Count -eq 0
+    foreach ($entry in $ports) {
+        $protocol = Prop $entry 'protocol'
+        if ($null -ne $protocol -and -not (Eq $protocol 'TCP')) { continue }
+        $first = Prop $entry 'port'
+        if ($null -eq $first) { $coversPort = $true; break }
+        if ($first -is [string]) { continue } # 이름 포트는 목적지 파드에서 해석된다.
+        $last = Prop $entry 'endPort'
+        if ($null -eq $last) { $last = $first }
+        if ($first -le 6443 -and $last -ge 6443) { $coversPort = $true; break }
+    }
+    if (-not $coversPort) { return $false }
+    $peers = @(PropArr $rule @('to'))
+    if ($peers.Count -eq 0) { return $true }
+    foreach ($peer in $peers) {
+        $block = Prop $peer 'ipBlock'
+        if ($null -eq $block) { continue } # 파드·네임스페이스 선택자는 노드 IP 대상이 아니다.
+        if (([string](Prop $block 'cidr')).Contains(':')) { continue } # IPv6 블록은 IPv4 InternalIP를 포함할 수 없다.
+        $allowed = Test-IpBlockAllows $block $nodeIP
+        if ($null -eq $allowed -or $allowed) { return $allowed } # 해석 불가는 호출자가 FAIL로 처리한다.
+    }
+    return $false
+}
+ClusterAssert 'np-set-4b' {
+    $policies = @(Get-PoliciesIn 'identity')
+    $named = @($policies | Where-Object { Eq (Name $_) 'allow-kube-api' })
+    if ($named.Count -ne 1) { return @('FAIL', "identity: expected exactly one allow-kube-api policy, got $($named.Count)") }
+    $source = Resolve-NodeAInternalIP (@(Items (Get-KubeList @('get', 'nodes'))))
+    if ($null -ne $source.error) { return @('FAIL', $source.error) }
+
+    $expected = @{
+        podSelector = @{ matchLabels = @{ 'app.kubernetes.io/name' = 'openfga-operator'; 'app.kubernetes.io/instance' = 'openfga' } }
+        policyTypes = @('Egress')
+        egress = @(@{ to = @(@{ ipBlock = @{ cidr = "$($source.ip)/32" } }); ports = @(@{ protocol = 'TCP'; port = 6443 }) })
+    }
+    # PowerShell에 포함된 JSON 비교로 키 순서는 무시하고 키·배열·값의 자료형까지 확인한다.
+    $spec = Prop $named[0] 'spec'
+    $actualJson = [Newtonsoft.Json.Linq.JToken]::Parse((ConvertTo-Json -InputObject $spec -Depth 20 -Compress))
+    $expectedJson = [Newtonsoft.Json.Linq.JToken]::Parse((ConvertTo-Json -InputObject $expected -Depth 20 -Compress))
+    if (-not [Newtonsoft.Json.Linq.JToken]::DeepEquals($actualJson, $expectedJson)) {
+        return @('FAIL', 'identity/allow-kube-api: expected only the two operator labels, policyTypes [Egress] and one rule to <node A>/32 on TCP 6443')
+    }
+    foreach ($policy in $policies) {
+        if (Eq (Name $policy) 'allow-kube-api') { continue }
+        foreach ($rule in @(PropArr $policy @('spec', 'egress'))) {
+            $reaches = Test-EgressReachesNodeApi $rule $source.ip
+            if ($null -eq $reaches) { return @('FAIL', "identity/$(Name $policy): cannot determine whether its ipBlock allows the node A API") }
+            if ($reaches) { return @('FAIL', "identity/$(Name $policy): another egress rule allows <node A>:6443/TCP") }
+        }
+    }
+    return @('PASS', 'identity/allow-kube-api: only openfga-operator may reach <node A>/32 on TCP 6443')
 }
 ClusterAssert 'np-set-5' {
     $have = @(Get-NsWithPolicy 'allow-apiserver-webhook'); $want = @($webhook4.Keys | ForEach-Object { "$_" })

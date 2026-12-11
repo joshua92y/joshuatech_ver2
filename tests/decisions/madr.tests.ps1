@@ -1,15 +1,15 @@
-# tests/decisions/madr.tests.ps1 — ADR 0002–0010 MADR 검사 스위트 (T016, test-first)
+# tests/decisions/madr.tests.ps1 — ADR 0002–0011 MADR 검사 스위트 (T016, test-first · 0011 T091)
 # Run: pwsh -NoProfile -File tests/decisions/madr.tests.ps1
 # Exit 0 = all pass 또는 아래 SKIP, 1 = failures. 외부 프레임워크 없음(tests/hooks·tests/scripts 하네스와 같은 구조).
 #
 # SKIP 의미론(tests/run-all.ps1 1e 'adr-madr' 슬롯과의 계약 — T004 platform 러너의 첫 줄 SKIP 마커 패턴과 같은 방식):
-#   - 대상 집합 docs/decisions/00{02..10}-*.md(9개 ID)가 "전부" 없을 때만
+#   - 대상 집합 docs/decisions/00{02..11}-*.md(10개 ID)가 "전부" 없을 때만
 #     첫 줄 'SKIP madr tests -- ' + exit 0 으로 끝난다(T018–T026 작성 전).
-#   - ID가 하나라도 있으면 9개 전부에 대해 전체 단언을 실행한다(부분 존재 = fail closed FAIL).
+#   - ID가 하나라도 있으면 10개 전부에 대해 전체 단언을 실행한다(부분 존재 = fail closed FAIL).
 #   - ADR 0000·0001(SP-0, 형식이 다를 수 있음)은 검사 대상이 아니다.
 #
 # 검사 계약(.claude/rules/docs.md MADR 4.0 minimal — T018–T026 작성자가 따라야 하는 형태):
-#   단언 수: readme 1 + ID당 7 × 9 = 64
+#   단언 수: readme 1 + ID당 7 × 10 = 71
 #   -1 docs/decisions/<ID>-*.md 정확히 1개(번호 재사용 금지)
 #   -2 frontmatter status: accepted        -3 frontmatter date: YYYY-MM-DD
 #   -4 frontmatter decision-makers 비어 있지 않음(인라인 값 또는 바로 아래 '- ' 목록 항목)
@@ -22,7 +22,7 @@ $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
 $decDir = Join-Path $repo 'docs/decisions'
 $readmePath = Join-Path $repo 'docs/README.md'
-$ids = @(2..10 | ForEach-Object { $_.ToString('0000') })   # 0002..0010
+$ids = @(2..11 | ForEach-Object { $_.ToString('0000') })   # 0002..0011
 
 # ---------- SKIP 게이트: 대상 ID가 전부 없을 때만(그 외 어떤 경우에도 SKIP하지 않는다) ----------
 $idRx = '^(' + (@($ids | ForEach-Object { [regex]::Escape($_) }) -join '|') + ')-'   # $ids가 단일 원천
@@ -31,7 +31,7 @@ if (Test-Path -LiteralPath $decDir -PathType Container) {
     $present = @(Get-ChildItem -LiteralPath $decDir -File -Filter '*.md' | Where-Object { $_.Name -cmatch $idRx })
 }
 if ($present.Count -eq 0) {
-    Write-Host 'SKIP madr tests -- no docs/decisions/00{02..10}-*.md yet (written in T018-T026)'
+    Write-Host 'SKIP madr tests -- no docs/decisions/00{02..11}-*.md yet (written in T018-T026)'
     exit 0
 }
 

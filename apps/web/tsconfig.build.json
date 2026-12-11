@@ -1,0 +1,4 @@
+{
+  "extends": "./tsconfig.json",
+  "exclude": ["node_modules", ".open-next", "tests", "**/*.test.ts", "**/*.test.tsx", "**/*.test.mts", "**/__tests__"]
+}

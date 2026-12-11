@@ -1,0 +1,10 @@
+model
+  schema 1.1
+
+type user
+
+type tenant
+  relations
+    define member: [user] or owner
+    define owner: [user]
+
