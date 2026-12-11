@@ -124,6 +124,32 @@ else {
     Check 'web-scaffold' ($c -eq 0 -and $plain -match '(?m)^\s*Tests\s+(\d+) passed \(\1\)\s*$') "exit=$c; see web scaffold vitest output above"
 }
 
+# 1b2a9. ram-budget-harness (T097) — tests/scripts/ram-budget-tests.tests.ps1: tests/platform/ram-budget.tests.ps1 단위 테스트(SC-005 RAM 예산 표본 ·
+#        T101 ram-report.md 결속 [gate] · 가짜 kubectl · oci 심 · 실제 클러스터 · OCI 접근 없음 · 약 2.5–4분). 1b2a1과 같은 규율: exit 0 이면서
+#        요약 줄 'N passed, 0 failed'가 있어야 PASS(빈 출력 · 크래시 = FAIL). 선택 실행(RAM_BUDGET_HARNESS_TESTS_ONLY) · 사본 시험
+#        (RAM_BUDGET_HARNESS_SCRIPT)이면 요약 줄 끝에 접미가 붙어 이 판정을 통과하지 못한다.
+$o = pwsh -NoProfile -ExecutionPolicy Bypass -File tests/scripts/ram-budget-tests.tests.ps1 2>&1 | Out-String
+$c = $LASTEXITCODE
+Write-Host ($o.TrimEnd())
+Check 'ram-budget-harness' ($c -eq 0 -and $o -match '(?m)^\d+ passed, 0 failed\r?$') "exit=$c; see ram-budget harness test output above"
+
+# 1b2a10. workers-usage-harness (T097) — tests/scripts/workers-usage-tests.tests.ps1: tests/platform/workers-usage.tests.ps1 단위 테스트(Workers 사용량 ·
+#         가짜 curl 심 · Cloudflare API 접근 없음 · 약 1분). 1b2a9와 같은 규율(WORKERS_USAGE_HARNESS_TESTS_ONLY · WORKERS_USAGE_HARNESS_SCRIPT 접미).
+$o = pwsh -NoProfile -ExecutionPolicy Bypass -File tests/scripts/workers-usage-tests.tests.ps1 2>&1 | Out-String
+$c = $LASTEXITCODE
+Write-Host ($o.TrimEnd())
+Check 'workers-usage-harness' ($c -eq 0 -and $o -match '(?m)^\d+ passed, 0 failed\r?$') "exit=$c; see workers-usage harness test output above"
+
+# 1b2a11. cutover-harness (T103) — tests/scripts/cutover-tests.tests.ps1: tests/platform/cutover.tests.ps1 단위 테스트(가짜 gh · dig · curl · oci · ssh ·
+#         cloudflared 심 · 합성 기록 · 실제 DNS · 공개 호스트 · OCI · GitHub 접근 없음 · 약 2–2.5분). 자식 프로세스의 HOME · USERPROFILE · APPDATA · LOCALAPPDATA · OneDrive*는 임시
+#         디렉터리다(2026-12-11 사고 — 변이 실행이 실제 ~/.cloudflared 토큰 캐시를 지웠다). 자기검사 SELF-cloudflared는 실행 전후 실제
+#         ~/.cloudflared 목록(이름 · 시각만)을 대조해 달라지면 FAIL — 운영자의 `cloudflared access tcp` 리스너가 실행 중 토큰을 새로 받아도
+#         FAIL이 난다: 그때는 문구의 파일 이름을 보고 리스너 갱신인지 판단한 뒤 다시 돌린다. 1b2a9와 같은 규율(CUTOVER_HARNESS_TESTS_ONLY 접미).
+$o = pwsh -NoProfile -ExecutionPolicy Bypass -File tests/scripts/cutover-tests.tests.ps1 2>&1 | Out-String
+$c = $LASTEXITCODE
+Write-Host ($o.TrimEnd())
+Check 'cutover-harness' ($c -eq 0 -and $o -match '(?m)^\d+ passed, 0 failed\r?$') "exit=$c; see cutover harness test output above"
+
 # 1b2b. backup-verify (T048) — tests/scripts/backup-verify.tests.ps1: scripts/backup-verify.ps1 하네스(진짜 age · age-keygen · tar · vault ·
 #       파이썬 sqlite3 + 가짜 oci 심 · 실행마다 임시 픽스처 · 실제 OCI · 클러스터 · 개인키 접근 없음 · 약 3분). 하네스가 설정됐을 때 요약 줄에 접미를 붙이는 환경 변수가 하나 더 있다(BACKUP_VERIFY_SCRIPT).
 #       도구가 없으면 하네스가 첫 줄 'SKIP backup-verify tests -- ' + exit 0으로 끝난다 — 그때만 SKIP 허용(1b3과 같은 규율).
@@ -331,6 +357,23 @@ $o = pwsh -NoProfile -ExecutionPolicy Bypass -File tests/infra/openfga-stores.te
 $c = $LASTEXITCODE
 Write-Host ($o.TrimEnd())
 Check 'openfga-stores' ($c -eq 0 -and $o -match '(?m)^\d+ passed, 0 failed\r?$') "exit=$c; see openfga-stores harness output above"
+
+# 1p. runbooks (T114 · T106) — tests/scripts/runbooks.tests.ps1: docs/runbooks 런북 8종의 정적 계약(다섯 절 · 필수 어구 · 낡은 문장 0 · 색인 ·
+#     상호 링크 · incident-response 앵커 ↔ infra/grafana/alert-rules.json runbook_url 교차 대조 ir-10 — 파일이 없으면 FAIL). 1n과 같은 규율:
+#     SKIP 없이 fail closed, exit 0 이면서 요약 줄 'N passed, 0 failed'가 있어야 PASS(빈 출력 = FAIL).
+$o = pwsh -NoProfile -ExecutionPolicy Bypass -File tests/scripts/runbooks.tests.ps1 2>&1 | Out-String
+$c = $LASTEXITCODE
+Write-Host ($o.TrimEnd())
+Check 'runbooks' ($c -eq 0 -and $o -match '(?m)^\d+ passed, 0 failed\r?$') "exit=$c; see runbooks test output above"
+
+# 1q. grafana-config (T099) — tests/scripts/grafana-config.tests.ps1: infra/grafana 정적 계약(알림 13 · runbook_url 절대 접두 + #<slug> · kebab
+#     변환기 바이트 일치 · Vault deny 경계 · 대시보드 · 비밀 0) + tofu fmt -check · backend.tf를 뺀 사본의 init -backend=false · validate(자격 0 ·
+#     자식 HOME 계열 임시 · ^TF_ 변수 제거). tofu가 PATH에 없으면 fmt · validate 사례가 FAIL(SKIP 없음). 사본에 provider 캐시가 없으면 init이
+#     registry에서 받는다(네트워크). 1p와 같은 규율: exit 0 이면서 요약 줄 'N passed, 0 failed'가 있어야 PASS.
+$o = pwsh -NoProfile -ExecutionPolicy Bypass -File tests/scripts/grafana-config.tests.ps1 2>&1 | Out-String
+$c = $LASTEXITCODE
+Write-Host ($o.TrimEnd())
+Check 'grafana-config' ($c -eq 0 -and $o -match '(?m)^\d+ passed, 0 failed\r?$') "exit=$c; see grafana-config test output above"
 
 # 2. CLAUDE.md <= 200 lines
 $n = if (Test-Path CLAUDE.md) { (Get-Content CLAUDE.md).Count } else { -1 }
