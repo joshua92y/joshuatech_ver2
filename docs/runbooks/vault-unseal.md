@@ -6,9 +6,19 @@
 
 - 전제 도구(단계 0 실측 2026-09-14): 워크스테이션 `vault` CLI **v2.1.0**(winget 최신; 서버 2.0.4 — CLI가 최신이어도 HTTP 클라이언트라 호환. 설계 D3 확정: CLI 버전을 문서에 고정하지 않는다) · `kubectl` + admin kubeconfig(운영자 워크스테이션에만) · `age` · `oci` CLI(`svc-verify` 세션) · `tofu`.
 - 창 표기(라이브 세션 2026-09-17과 동일): **창 A** = cloudflared 터널 · **창 B** = admin kubectl(운영) · **창 C** = port-forward · **창 D** = vault CLI(비밀 취급 — 창 시작/종료 체크리스트 필수).
-- 절 구성 규약: 각 절은 목적·전제·절차·검증·되돌리기가 드러나게 쓴다(FR-041 런북 8종 · T114가 통일 형식으로 재정렬 예정). 절 번호 §0–§13은 gitops `platform/vault/README.md`·`kustomization.yaml`·`ingress.yaml`이 참조하므로 바꾸지 않는다.
+- 절 구성 규약: 각 절은 목적·전제·절차·검증·되돌리기가 드러나게 쓴다(FR-041 런북 8종 — T114 결정: 절 번호를 보존하므로 재정렬하지 않고 절 안 표지 줄과 아래 「다섯 절 색인」으로 잇는다). 절 번호 §0–§13은 gitops `platform/vault/README.md`·`kustomization.yaml`·`ingress.yaml`이 참조하므로 바꾸지 않는다.
 - 문면 정정 3건(ADR 0010·tasks 본문은 편집하지 않고 여기에 정확한 문면을 둔다 — converge 인계, ADR 0011 예정): ① "KMS 일시 장애 = sealed 대기" → 살아 있는 프로세스는 계속 동작하고 **재시작 시 CrashLoopBackOff**(§2) ② "KMS 키 삭제 유예 30일" → **Pending Deletion 즉시 접근 불능**, 30일은 취소 창(§6) ③ "recovery key `generate-root`가 break-glass" → Vault 2.0부터 **유효 토큰이 추가로 필요**(§4·§5).
 - 아직 실측되지 않은 값은 `[실측 후 채움: VD-NN]`으로 남긴다(설계 §7 VD 표 번호).
+
+**다섯 절 색인**(T114 — §번호는 gitops가 참조하므로 재정렬하지 않고, 다섯 절을 지금 위치로 잇는다 · 절마다 `- 목적:` … `- 되돌리기:` 표지 줄이 그 절의 다섯 절이다):
+
+| 절 | 이 문서의 위치 |
+|---|---|
+| 목적 | 위 머리 문단 · [§0 범위·전제](#0-범위전제--절대-규칙창-체크리스트) 「목적」 줄 |
+| 전제 | [§0 범위·전제](#0-범위전제--절대-규칙창-체크리스트) — [절대 규칙](#절대-규칙) · [창 시작 체크리스트](#창-시작-체크리스트창-bcd-첫-줄) · [도달 경로](#도달-경로유일) |
+| 절차 | [§2 KMS 일시 장애](#2-kms-일시-장애--살아-있으면-그대로-둔다) · [§3 진단](#3-sealedcrashloop-진단-순서) · [§4 init](#4-root-토큰init-취급) · [§5 break-glass](#5-break-glass) · [§7 스냅샷 복원](#7-raft-스냅샷-복원) · [§8 Shamir](#8-shamir-비상-마이그레이션) · [§9 감사 장치](#9-감사-장치-장애fail-closed) · [§10 설정 변경](#10-설정-변경-규율ondelete) · [§12 e2e-reader](#12-e2e-reader-토큰t077--t076-t076-보정-2026-11-20--이전-제목-12-e2e-reader-토큰t077) |
+| 검증 | [§1 정상 상태와 판정](#1-정상-상태와-판정)([해석표](#해석표) · [재기동 드릴](#재기동auto-unseal-드릴단계-11--10-설정-변경마다-같은-게이트)) · 절마다 `- 검증:` 줄 |
+| 되돌리기 | [§3 되돌리기](#되돌리기순서-고정--gitops-readme-5--11-a와-동일) · [§11 PVC·PV·되돌리기](#11-pvcpv되돌리기) · [§6 KMS 키 삭제 = 복구 불능](#6-kms-키-삭제분실--복구-불능) · 절마다 `- 되돌리기:` 줄 |
 
 ---
 
@@ -82,7 +92,7 @@ vault status; $LASTEXITCODE                                                     
 - `platform-backup.sh`(노드 A)는 자체 port-forward(18200–18299 중 빈 포트)로만 Vault에 닿는다 — 공개 호스트·파드 IP 금지(`.claude/rules/infra.md`).
 - 계약(hostnames-and-access.md §클러스터(K8s) 「Vault seal 상태 확인」 항목)의 `port-forward svc/vault 8200`(로컬 8200)과 이 문서의 `18200:8200`은 로컬 포트만 다르다. 이 문서는 18200으로 통일한다(워크스테이션의 다른 도구와 8200 충돌 회피 — converge에서 그 항목 표기 정합 후보). (T076 보정 2026-11-20 — 이전 문구 「계약 :59」 두 곳)
 - 검증: seal-status HTTP **200**. `400`이면 XFF 스탠자(`x_forwarded_for_*`)가 들어간 설계 위반(설계 D9 — 헤더 없는 경로 readinessProbe·port-forward·백업·ESO·metrics가 전부 거절) → 즉시 중단하고 gitops values를 대조한다.
-- 되돌리기: 해당 없음(규칙). 규칙을 어긴 값(히스토리·파일에 남은 토큰)은 **폐기 대상**으로 간주하고 회전한다(`secret-rotation.md`, T084). port-forward 종료는 라이브 영향 없음(CRI 스트리밍 loopback — NetworkPolicy 미경유).
+- 되돌리기: 해당 없음(규칙). 규칙을 어긴 값(히스토리·파일에 남은 토큰)은 **폐기 대상**으로 간주하고 회전한다([secret-rotation.md](secret-rotation.md)). port-forward 종료는 라이브 영향 없음(CRI 스트리밍 loopback — NetworkPolicy 미경유).
 
 ---
 
@@ -268,7 +278,7 @@ if ($ok -eq 4 -and $rootOk) {
 | 신원 | 종류 | 발급 | 정책(요지) | TTL | 보관·폐기 |
 |---|---|---|---|---|---|
 | **root** | init 산출 | 이 절 1회 | 전권. 사용 범위는 위 | 없음 | PM 오프라인. revoke = T084 + break-glass 드릴 뒤(D4). 사용은 항상 `Read-Host -AsSecureString` → env |
-| `eso-platform` · `eso-dev` · `eso-prod` · `eso-data` | K8s auth role | ESO 컨트롤러가 TokenRequest(T045) | 각 scope의 `kv/data/<scope>/…` + `kv/metadata/<scope>/…` **read만**(eso-data는 열거 접두 20개 `…/<component>/*` — env·세그먼트 와일드카드 `kv/data/dev/*`·`kv/data/+/db/*`는 없음). eso-platform은 `kv/data/platform/access/*` · `kv/metadata/platform/access/*` **deny**(tester Access 서비스 토큰 「ESO 밖」 강제 — T076 보정 2026-11-20 · UD-15) | token 1h / max 4h · `service` | 저장 없음. bound SA = `external-secrets/<role 이름>` · audience `vault` |
+| `eso-platform` · `eso-dev` · `eso-prod` · `eso-data` | K8s auth role | ESO 컨트롤러가 TokenRequest(T045) | 각 scope의 `kv/data/<scope>/…` + `kv/metadata/<scope>/…` **read만**(eso-data는 열거 접두 20개 `…/<component>/*` — env·세그먼트 와일드카드 `kv/data/dev/*`·`kv/data/+/db/*`는 없음). eso-platform은 `kv/data/platform/access/*` · `kv/metadata/platform/access/*` **deny**(tester Access 서비스 토큰 「ESO 밖」 강제 — T076 보정 2026-11-20 · UD-15) · `kv/data/platform/grafana-cloud/*` · `kv/metadata/platform/grafana-cloud/*` **deny**(Grafana 스택 두 경로 `iac` · `alerting` 「ESO 밖」 — `infra/grafana` 전용 · glob은 하위 경로만 덮어 Alloy의 `kv/platform/grafana-cloud` 자체는 그대로 읽힌다 — T099 보정 2026-12-11) | token 1h / max 4h · `service` | 저장 없음. bound SA = `external-secrets/<role 이름>` · audience `vault` |
 | `vault-backup` | K8s auth role | 노드 A `platform-backup.sh`: `k3s kubectl -n vault create token vault-backup --audience vault --duration=10m` → `auth/kubernetes/login` | `sys/storage/raft/snapshot` **read**(= `snapshot save`) · `snapshot-force` deny · 복원 불가(VD-18 실측 read/deny) | 1h / 4h | 스크립트가 `revoke -self`. bound SA = `vault/vault-backup`(K8s RBAC 0) |
 | `e2e-reader` | K8s auth role | tester용 = 운영자 블록 O-9 정지점 `issue`(**vault 전용 1시간** `agent-view` JWT — audience `vault` · UD-16, 정본 = O-9 블록 판정 `exp − iat` = 3600 ± 10 → 저장소 밖 DPAPI 파일 · 라이브 창마다 1번 · §12) · 운영자 수동 읽기 = §12 절차 | `kv/data/platform/authentik/e2e` · `kv/data/platform/access/tester-m2m` read 2줄(와일드카드 · metadata 0) | 1h / 4h | JWT = DPAPI 파일(세션 끝에 O-9를 다시 실행해 정지점에 `clear` 입력 → 끝 줄 `o9 cleared` · 이미 없으면 `o9 nothing-to-clear`) · 비밀 값은 tester O-8 블록 프로세스 메모리에만. bound SA = `kube-system/agent-view`. (T076 보정 2026-11-20 · UD-15 · UD-16 — 이전 문구 「운영자 `kubectl create token agent-view -n kube-system --audience vault --duration=1h`(§12)」 · 「read 1줄」 · 「tester env로만」) |
 | (예정) OIDC `admin` | Authentik OIDC auth | T084(US4 뒤) | 관리 경로(정례 plan·kv 실값 교체·게이트 1) | 단기(기본 1h) | 상시 토큰 없음 — 토큰 표 ⑥ 원칙의 본 모습 |
@@ -375,6 +385,7 @@ Remove-Variable j
 ## §5 break-glass
 
 - 목적: 관리 토큰을 전부 잃었을 때의 복구 경로와 그 **전제**를 정확히 적는다 — 2.0에서는 recovery key만으로는 성립하지 않는다.
+- (T114) 다른 비상 경로(22 임시 개방 · Argo CD admin 재활성)와 break-glass 판단 기준 · 기록 표는 [break-glass.md](break-glass.md)에 있다 — 이 절이 generate-root의 정본이다.
 - 전제: recovery key 3/2 조각이 PM에 있다(§4). 그리고 **유효한 Vault 토큰이 하나 있어야 한다**(아래).
 
 ### 정정 문면(ADR 0010 §6 · spec FR-041 — converge → ADR 0011)

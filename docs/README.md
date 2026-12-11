@@ -19,6 +19,11 @@
 | [runbooks/bootstrap.md](runbooks/bootstrap.md) | 플랫폼 부트스트랩 런북 — §0 사용자 수동 준비·토큰 표(§3 T031–T047 실행 기록(T047에 prod 승격 절차 · gitops 원격 설정 점검 명령) · §4 Vault init·시드 · §6 업그레이드 창) |
 | [runbooks/vault-unseal.md](runbooks/vault-unseal.md) | Vault seal 런북 — KMS 장애(재시작 = CrashLoop)·break-glass(2.0은 유효 토큰 필수)·Raft 스냅샷 복원(같은 KMS 키 필수)·재초기화 절차·init 전사 안전 블록, 전부 워크스테이션 CLI |
 | [runbooks/restore-drill.md](runbooks/restore-drill.md) | 복구 런북 — CNPG PITR(클러스터 전체 · 재해 복구 전용 · 같은 이름 `pg-main` 재생성 경로) · 단일 DB 복구(side Cluster PITR → `pg_dump` → 운영 복원) · `barman-cloud-backup-list` Job · Vault/K3s 복호화 입구(vault-unseal §7 · bootstrap §7) · 드릴 기록 · VD(실연은 SP-3) |
+| [runbooks/rollback.md](runbooks/rollback.md) | 롤백 런북 — 경로 표(앱 revert · `wrangler rollback` · 플랫폼 revert · CNPG PITR · 단일 DB · Vault · K3s · tofu `prevent_destroy` · DNS, 각 시간 한계) · K3s 롤백 6단계(핀 재설치 → 정지 → 복호화 → 복원 → 기동 → 노드 B 재조인 · `--cluster-reset` 금지 · 계획 다운타임) · 비가역 변경 표(복구 경로 · RPO/RTO) · 구 자원 정리(운영자 몫) |
+| [runbooks/ram-budget.md](runbooks/ram-budget.md) | RAM 예산 런북 — 노드 A ≤ 9 GiB · B ≤ 8 GiB(SC-005) 측정(Mi ÷ 1024 · 3회 · requests 합계 병기) · 초과 시 완화 순서(Argo core → Alloy → dev quota → Redpanda 검토) |
+| [runbooks/incident-response.md](runbooks/incident-response.md) | 사고 대응 런북 — 알림 13개 → 앵커 표(T099 `runbook_url` · 식은 plan 표 링크) · 알림별 첫 대응 · 시나리오 6(노드 A/B · LE 레이트 리밋 · Kafka 디스크 · Dragonfly · Workers 한도) · 월간 점검(담당 · 주기 · M1–M6 — M6 = 잊힌 22 임시 규칙) |
+| [runbooks/break-glass.md](runbooks/break-glass.md) | 비상 경로 런북 — 22 임시 개방(OCI CLI · nsg-cluster · 운영자 /32 · `finally` 자동 제거) · Argo CD admin 재활성 · Vault `generate-root`(recovery key 2/3 + 유효 토큰) |
+| [runbooks/secret-rotation.md](runbooks/secret-rotation.md) | 시크릿 회전 런북 — 매트릭스(시크릿 → Vault 경로 → 소비자 → 재적재 단계 → 주기) · 회전 공통 순서 · 유출 의심 · Vault 복원 뒤 재투입 · 캘린더 |
 | [runbooks/spec-kit-upgrade.md](runbooks/spec-kit-upgrade.md) | Spec Kit 커스터마이즈 레지스터·업그레이드 절차 |
 | [specs/README.md](../specs/README.md) | feature 인덱스(불변 이력) |
 | [content/study/](../content/study/) | 학습 노트(learning in public) |
