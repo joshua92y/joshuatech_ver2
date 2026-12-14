@@ -61,7 +61,8 @@
 #                              저장 plan 변수 하나만(-var · -target · -auto-approve 0) · -target은 C1t 닫기 plan에서만(fix-r1 F8) · bg-6 = docs/README.md
 #                              색인 줄(OpenTofu 변수 · 저장 plan 판정 · finally 자동 닫기 · 「OCI CLI」 0 — fix-r1 F3)
 #   sr-1 ~ sr-6                secret-rotation: 매트릭스 머리 · 필수 행 · 재적재 단계 · 캘린더 · 경로 → 키 행(data-model §8의 Authentik ·
-#                              Grafana 스택 비밀 — 리뷰 F2) · K3s 토큰 행의 옛 토큰 7일 보관(리뷰 F8)
+#                              Grafana 스택 비밀 — 리뷰 F2 · Grafana Cloud Alloy 쓰기 토큰 = 맨 경로 `kv/platform/grafana-cloud` 키 `token` +
+#                              Access Policy scope 셋 · 캘린더 「Alloy」 행 — T098 보정 2026-12-14) · K3s 토큰 행의 옛 토큰 7일 보관(리뷰 F8)
 #   vu-1-eso-deny              vault-unseal 토큰 표 eso-platform 행이 infra/vault/policies.tf의 deny 경로(`capabilities = ["deny"]`)를 전부
 #                              적는다(T099 보정 2026-12-11 grafana-cloud deny 쌍 — T099 리뷰 N3). 한 방향(정책 ⊆ 행)만 본다
 #   rm-1 · rm-2                ram-budget: 예산 · 환산 · 알림 · 하네스 / 완화 순서(Argo core → Alloy → dev quota)
@@ -923,7 +924,9 @@ Test-Group 'sr' {
             @('kv/platform/authentik/sources/google', @('client_secret')),
             @('kv/platform/authentik/e2e', @('password', 'totp_seed')),
             @('kv/platform/grafana-cloud/iac', @('token', 'ESO 밖')),
-            @('kv/platform/grafana-cloud/alerting', @('discord_webhook_url', 'ESO 밖'))
+            @('kv/platform/grafana-cloud/alerting', @('discord_webhook_url', 'ESO 밖')),
+            # T098 보정 2026-12-14: Alloy 쓰기 토큰 = 맨 경로(닫는 백틱까지 — `/iac` · `/alerting` 행과 겹치지 않는다) · 키 token · scope 셋
+            @('`kv/platform/grafana-cloud`', @('token', 'metrics:write', 'logs:write', 'traces:write'))
         )
         $p5 = @()
         foreach ($x in $pk) {
@@ -943,7 +946,8 @@ Test-Group 'sr' {
     if ($null -eq $ch) { Assert 'sr-4-calendar: calendar section with the T084 dated items' $false 'no heading containing 캘린더' }
     else {
         $joined = ((Get-SectionInfo $d $ch) | ForEach-Object { $_.Text }) -join "`n"
-        $miss = @(@('1년', '2029-11', 'GitHub App', '프리뷰', '배포 토큰', 'Authentik 서비스 계정') | Where-Object { -not (Test-Has $joined $_) })
+        # 'Grafana Cloud Alloy' = T098 보정 2026-12-14(Alloy 쓰기 토큰의 만료일 행)
+        $miss = @(@('1년', '2029-11', 'GitHub App', '프리뷰', '배포 토큰', 'Authentik 서비스 계정', 'Grafana Cloud Alloy') | Where-Object { -not (Test-Has $joined $_) })
         Assert 'sr-4-calendar: calendar section with the T084 dated items' ($miss.Count -eq 0) "missing: $($miss -join ', ')"
     }
 }
