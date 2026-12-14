@@ -11,9 +11,9 @@ Contracts of record: `specs/003-platform-foundation/contracts/gitops-repo.md` an
 
 ## OpenTofu
 
-- A routine `tofu plan` MUST show 0 destroys. Any plan with a destroy stops the work: get the user's explicit approval and record it in the PR before applying.
+- A routine `tofu plan` MUST show 0 destroys. Any plan with a destroy stops the work: get the user's explicit approval and record it in the PR before applying. **Single exception — closing a break-glass window:** the `infra/oci` plan without `break_glass_ssh_cidr` (untargeted, or targeted at that one address when unrelated drift blocks the judgment — never targeted for opening) whose only change is the delete of `oci_core_network_security_group_security_rule.break_glass_ssh[0]` is applied without a separate approval (`docs/runbooks/break-glass.md`). A routine plan that shows that delete means a window was left open: the operator closes it the same way and records it — an agent never applies it.
 - Change flow is plan → review → apply; never apply an unreviewed plan. Pin provider versions; state and credentials never enter the repository.
-- NSG: 443 ingress is open to Cloudflare IPv4 ranges only; no `0.0.0.0/0` ingress rules. SSH (22) is never publicly exposed — access goes through the cloudflared tunnel only. IMDS v1 stays disabled on instances.
+- NSG: 443 ingress is open to Cloudflare IPv4 ranges only; no `0.0.0.0/0` ingress rules. SSH (22) is never publicly exposed — access goes through the cloudflared tunnel only, except the break-glass rule: one operator `<ip>/32` on `nsg-cluster` opened and closed only through the OpenTofu variable `break_glass_ssh_cidr` (default `null` = no rule; `contracts/hostnames-and-access.md` §오리진 보호 3중). IMDS v1 stays disabled on instances.
 - **Bootstrap exception (while cloudflared is not yet running on the nodes — T013/T014 reimage sessions and the T035–T039 K3s bootstrap window):** the operator may add a temporary NSG ingress rule for 22/tcp from exactly one operator address (`<ip>/32`, never `0.0.0.0/0`) with the OCI CLI, outside OpenTofu — it is never declared under `infra/`. For T013/T014 the rule is removed in the same operator session. For T035–T039 one rule on `nsg-cluster` may stay for the whole window (user decision 2026-09-04, option A) and is removed at the end of T039 once the `ssh-a`/`ssh-b` tunnel hosts work; if the operator address changes, the old rule is removed before a new one is added. Removal is proven by `oci network nsg rules list` showing only the declared rules; a clean `tofu plan` does not prove it, because OpenTofu does not track rules it did not create.
 
 ## GitOps (platform-gitops conventions)
@@ -44,5 +44,5 @@ Contracts of record: `specs/003-platform-foundation/contracts/gitops-repo.md` an
 ## `jt-ops` key rules
 
 - The `jt-ops` SSH key MUST be a FIDO2 hardware key. If hardware-backed keys are impossible, use a passphrase-protected key loaded with `ssh-add -c` (confirm-on-use prompt) — never an unprotected key.
-- SSH connections go through cloudflared (`ssh-a.` / `ssh-b.` tunnel hosts), never a direct public endpoint — except under the bootstrap exception above.
+- SSH connections go through cloudflared (`ssh-a.` / `ssh-b.` tunnel hosts), never a direct public endpoint — except under the bootstrap exception above or while an operator's break-glass window is open (`docs/runbooks/break-glass.md`).
 - At the end of every operator session, end the Access session: stop any `cloudflared access tcp` listener and delete the cached tokens in `~/.cloudflared/` (`*-token`, `*-org-token`; Windows `%USERPROFILE%\.cloudflared\`). There is no `cloudflared access logout` subcommand (verified 2026-09-07 on 2026.8.3).
