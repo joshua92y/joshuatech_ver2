@@ -32,8 +32,10 @@
 #     그 밖의 0이 아닌 종료(사용법 오류 exit 2 — `--local`을 모르는 판 · 프로필 없음 · 설정 파일 없음 · 시작 실패 · 시간 초과)는 자격 부재가 아니라 환경
 #     오류라 oci-1..3 `[env] … FAIL`이다(Resolve-OciSessionGate). 형식이 틀린 테넌시 값은 FAIL이고(값은 출력하지 않는다) 그 밖의 조회 실패 · 기준 위반도 FAIL이다. 호출은 읽기 넷뿐:
 #       session validate --local · usage-api usage-summary request-summarized-usages(--tenant-id · 당월 1일 00:00Z ~ 다음 달 1일 · MONTHLY · COST ·
-#       --group-by ["service"] — quickstart US7 문면) · budgets budget list(--compartment-id = 테넌시 · --target-type ALL · --all) ·
-#       budgets alert-rule list(--budget-id · --all).
+#       --group-by ["service"] — quickstart US7 문면) · budgets budget budget list(--compartment-id = 테넌시 · --target-type ALL · --all) ·
+#       budgets budget alert-rule list(--budget-id · --all). 명령 꼴은 OCI CLI 3.91.0 실측(2026-12-14 첫 라이브 실행 — 「budgets budget list」는
+#       `No such command 'list'` exit 2): 그룹 budgets 아래 budget 그룹이 다시 budget · alert-rule 하위 그룹을 둔다(quickstart · tasks 문면의
+#       「budgets budget list」는 옛 꼴 — quickstart는 보정 · tasks.md는 문면 그대로).
 #     Windows oci.exe는 키 파일 권한 검사를 Windows PowerShell 5.1로 한다 — 자식 환경의 PSModulePath에서 pwsh 7 경로($PSHOME)를 뺀다(이 프로세스의
 #     환경은 바꾸지 않는다). stdin은 즉시 닫는다(세션 만료 재인증 프롬프트가 EOF로 끝나 브라우저가 열리지 않는다).
 #     검증 후 결정(VD — 첫 운영자 실행에서 확인): 미래 시각을 끝으로 둔 MONTHLY 범위를 usage-api가 받는지 · Compute 행의 금액 키(computed-amount) ·
@@ -658,7 +660,7 @@ function Test-OciCompute($obj, [string]$rangeLabel, [string]$service = 'Compute'
     if ($total -gt $max) { return @('FAIL', "month-to-date $service $(Format-Amount $total) $currency > $(Format-Amount $max) $currency $tail") }
     return @('PASS', "month-to-date $service $(Format-Amount $total) $currency <= $(Format-Amount $max) $currency $tail")
 }
-# budgets budget list 응답 → @{ status; detail; budgetId }
+# budgets budget budget list 응답 → @{ status; detail; budgetId }
 function Test-OciBudgets($obj, [decimal]$amount = 35, [int]$ruleCount = 4) {
     if (-not (Has-Prop $obj 'data')) { return @{ status = 'FAIL'; detail = 'budget list response has no data'; budgetId = $null } }
     $list = @(PropArr $obj @('data'))
@@ -682,7 +684,7 @@ function Test-OciBudgets($obj, [decimal]$amount = 35, [int]$ruleCount = 4) {
     if ($problems.Count -gt 0) { return @{ status = 'FAIL'; detail = "1 budget with problems: $($problems -join '; ')"; budgetId = $id } }
     return @{ status = 'PASS'; detail = "1 budget: amount $amtShow, reset $reset, $state, alert-rule-count $cntShow (amount in the tenancy currency, SGD per plan; budgets carry no currency field)"; budgetId = $id }
 }
-# budgets alert-rule list 응답 → @(status, detail)
+# budgets budget alert-rule list 응답 → @(status, detail)
 function Test-OciAlertRules($obj, [string[]]$expected = @('ACTUAL 10', 'ACTUAL 50', 'ACTUAL 100', 'FORECAST 100')) {
     if (-not (Has-Prop $obj 'data')) { return @('FAIL', 'alert-rule list response has no data') }
     $rules = @(PropArr $obj @('data'))
@@ -914,7 +916,7 @@ else {
     $u = Invoke-OciJson ($auth + @('usage-api', 'usage-summary', 'request-summarized-usages', '--tenant-id', $script:tenancy, '--time-usage-started', $range.start,
             '--time-usage-ended', $range.end, '--granularity', 'MONTHLY', '--query-type', 'COST', '--group-by', '["service"]', '--output', 'json')) 'usage-api usage-summary request-summarized-usages'
     if (-not $u.ok) { Fail 'oci-1' $u.error } else { Write-Status 'oci-1' (Test-OciCompute $u.obj $range.label) }
-    $bl = Invoke-OciJson ($auth + @('budgets', 'budget', 'list', '--compartment-id', $script:tenancy, '--target-type', 'ALL', '--all', '--output', 'json')) 'budgets budget list'
+    $bl = Invoke-OciJson ($auth + @('budgets', 'budget', 'budget', 'list', '--compartment-id', $script:tenancy, '--target-type', 'ALL', '--all', '--output', 'json')) 'budgets budget budget list'
     $budgetId = $null
     if (-not $bl.ok) { Fail 'oci-2' $bl.error }
     else {
@@ -925,7 +927,7 @@ else {
     }
     if ([string]::IsNullOrEmpty($budgetId)) { Fail 'oci-3' 'not evaluated: oci-2 did not identify exactly one budget' }
     else {
-        $rl = Invoke-OciJson ($auth + @('budgets', 'alert-rule', 'list', '--budget-id', $budgetId, '--all', '--output', 'json')) 'budgets alert-rule list'
+        $rl = Invoke-OciJson ($auth + @('budgets', 'budget', 'alert-rule', 'list', '--budget-id', $budgetId, '--all', '--output', 'json')) 'budgets budget alert-rule list'
         if (-not $rl.ok) { Fail 'oci-3' $rl.error } else { Write-Status 'oci-3' (Test-OciAlertRules $rl.obj) }
     }
 }

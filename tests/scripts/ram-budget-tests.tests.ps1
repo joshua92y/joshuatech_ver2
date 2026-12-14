@@ -168,7 +168,7 @@ exit $code
 # 모듈 cmdlet을 쓰지 않는다(.NET만): 하네스가 oci 자식의 PSModulePath에서 pwsh 7 모듈 경로를 빼므로 cmdlet 자동 적재에 기대지 않는다.
 $fakeOci = @'
 # 가짜 oci(tests/scripts/ram-budget-tests.tests.ps1이 픽스처 bin/에 쓴다). 실제 OCI · svc-verify 세션에 닿지 않는다.
-# key = 전역 옵션(--profile · --auth · --config-file · --region과 그 값)을 뗀 뒤 첫 옵션 앞까지의 명령 단어(예: 'budgets budget list').
+# key = 전역 옵션(--profile · --auth · --config-file · --region과 그 값)을 뗀 뒤 첫 옵션 앞까지의 명령 단어(예: 'budgets budget budget list').
 # 입력: ..\oci-responses.tsv(줄 = 번호 TAB 종료코드 TAB key) + ..\oci-resp\<번호>.out · .err   기록: ..\oci-calls.log(줄 = served TAB key TAB 인자들(0x1F로 이음))
 $ErrorActionPreference = 'Stop'
 $root = [IO.Path]::GetDirectoryName($PSScriptRoot)
@@ -352,7 +352,7 @@ $Qk = @{ whoami ='auth whoami -o json'; nodes = 'get nodes -o json'; topNodes = 
 $runnerSeq = @($Qk.whoami, $Qk.nodes, $Qk.topNodes, $Qk.topPods, $Qk.pods, $Qk.deploys)
 $measureSeq = @($Qk.whoami, $Qk.nodes, $Qk.topNodes, $Qk.topPods, $Qk.topNodes, $Qk.topPods, $Qk.topNodes, $Qk.topPods, $Qk.pods, $Qk.deploys)
 
-$Qo = @{ validate ='session validate'; usage = 'usage-api usage-summary request-summarized-usages'; budgets = 'budgets budget list'; rules = 'budgets alert-rule list' }
+$Qo = @{ validate ='session validate'; usage = 'usage-api usage-summary request-summarized-usages'; budgets = 'budgets budget budget list'; rules = 'budgets budget alert-rule list' }
 function New-UsageItems([object[]]$rows) { return [ordered]@{ data = [ordered]@{ 'group-by' = @('service'); items = @(foreach ($x in $rows) { [ordered]@{ service = $x[0]; currency = $x[1]; 'computed-amount' = $x[2]; 'time-usage-started' = 'fixture' } }) } } }
 function New-Budget([object]$amount = 35, [string]$reset = 'MONTHLY', [string]$state = 'ACTIVE', [int]$rules = 4, [string]$id = $budgetId, [string]$name = 'joshuatech-budget') {
     return [ordered]@{ id = $id; 'display-name' = $name; amount = $amount; 'reset-period' = $reset; 'lifecycle-state' = $state; 'alert-rule-count' = $rules; 'target-type' = 'COMPARTMENT' }
@@ -624,8 +624,8 @@ function Assert-OciArgv([string]$name, [string]$dir, [string[]]$keys, $months) {
         $want = @(switch ($keys[$i]) {
                 $Qo.validate { '--profile svc-verify session validate --local' }
                 $Qo.usage { foreach ($m in $months) { "--profile svc-verify --auth security_token usage-api usage-summary request-summarized-usages --tenant-id $tenancy --time-usage-started $($m.start) --time-usage-ended $($m.end) --granularity MONTHLY --query-type COST --group-by [`"service`"] --output json" } }
-                $Qo.budgets { "--profile svc-verify --auth security_token budgets budget list --compartment-id $tenancy --target-type ALL --all --output json" }
-                $Qo.rules { "--profile svc-verify --auth security_token budgets alert-rule list --budget-id $budgetId --all --output json" }
+                $Qo.budgets { "--profile svc-verify --auth security_token budgets budget budget list --compartment-id $tenancy --target-type ALL --all --output json" }
+                $Qo.rules { "--profile svc-verify --auth security_token budgets budget alert-rule list --budget-id $budgetId --all --output json" }
             })
         if (-not (In-Set $want $got)) { $bad += "call $($i + 1): got [$got] want [$($want -join '] or [')]" }
     }
