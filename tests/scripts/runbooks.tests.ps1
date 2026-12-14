@@ -43,7 +43,8 @@
 #   rb-7-bootstrap-monthly     bootstrap §6이 incident-response 「월간 점검」을 링크한다(리뷰 F9 — plan의 「bootstrap.md §월간」 자리)
 #   ir-1-map-table ~ ir-9      incident-response: 맨 앞 매핑 표(13행 · 이름 순서 = plan · 링크 = #kebab) · '### 알림별 대응' 아래 H4
 #                              13개(슬러그 = kebab · plan 순서 · 문서 전체에서 유일) · 알림별 본문 · plan 표 링크 · 시나리오 6(필수 어구 +
-#                              금지 어구 — Dragonfly 창 상한 · Workers 한도의 두 축) · 월간 점검(M1–M6 — M6 = nsg-cluster 임시 22 규칙 0)
+#                              금지 어구 — Dragonfly 창 상한 · Workers 한도의 두 축) · 월간 점검(M1–M6 — M6 = 정기 tofu plan의 break_glass_ssh
+#                              delete 0 · length(data) 1 · 있으면 break-glass C1 · C2 — T114 보정 2026-12-14)
 #   ir-10-runbook-url-xref     infra/grafana/alert-rules.json(T099)의 runbook_url 13개: 접두 = 'docs/runbooks/incident-response.md#' ·
 #                              조각 = ConvertTo-Kebab(규칙 이름) · 조각이 incident-response 앵커 집합 안 · 이름 집합 = 기대 13개(파일 없으면 FAIL)
 #   ir-11-slug-rule            incident-response 「슬러그 규칙:」 줄의 예시 짝(`이름` → `슬러그`) 2개 이상 · 약어 예시 1개 이상 · 전부 ConvertTo-Kebab과 같다
@@ -53,8 +54,12 @@
 #                              롤백 경로 표(시간 한계) · 운영자 몫 삭제 표시 · Kafka 행 RPO(토픽에만 있던 이벤트 · 오프셋 유실 — 「재발행」 0) ·
 #                              전제(K3s)의 번들 · 토큰 짝(token-file · 토큰 회전 · 7일 · 노드 B token-file — 6단계는 「토큰 회전이 끼지 않은 경우」만
 #                              손대지 않는다 · fix-r2 N1) · 평문 소거 전제 = K1–K4(K5 = 소거 자신)
-#   bg-1 ~ bg-3                break-glass: 22 임시 개방(nsg-cluster · /32 · 자동 제거 · 제거 증거 · 월간 점검 M6 링크) · Argo admin 재활성
-#                              (bcrypt argv 예외의 명시와 전제 확인 · stdin 도구는 해시만 — 인자 빠진 예시 `htpasswd -niB` 0 · fix-r2 N4) · Vault generate-root
+#   bg-1 ~ bg-6                break-glass: 22 임시 개방(OpenTofu 변수 break_glass_ssh_cidr · 저장 plan -out → tofu show -json 판정 · sha256 해시 재대조 ·
+#                              finally 자동 닫기 · 수동 C1 · C2 · nsg-cluster · /32 · 닫힘 증거 · 월간 점검 M6 링크 — T114 보정 2026-12-14) · Argo admin 재활성
+#                              (bcrypt argv 예외의 명시와 전제 확인 · stdin 도구는 해시만 — 인자 빠진 예시 `htpasswd -niB` 0 · fix-r2 N4) · Vault generate-root ·
+#                              bg-4 = 문서 전체에 옛 OCI CLI 임시 규칙 경로(nsg rules add/remove 등) 0 · bg-5 = 22 절 코드의 tofu apply는
+#                              저장 plan 변수 하나만(-var · -target · -auto-approve 0) · -target은 C1t 닫기 plan에서만(fix-r1 F8) · bg-6 = docs/README.md
+#                              색인 줄(OpenTofu 변수 · 저장 plan 판정 · finally 자동 닫기 · 「OCI CLI」 0 — fix-r1 F3)
 #   sr-1 ~ sr-6                secret-rotation: 매트릭스 머리 · 필수 행 · 재적재 단계 · 캘린더 · 경로 → 키 행(data-model §8의 Authentik ·
 #                              Grafana 스택 비밀 — 리뷰 F2) · K3s 토큰 행의 옛 토큰 7일 보관(리뷰 F8)
 #   vu-1-eso-deny              vault-unseal 토큰 표 eso-platform 행이 infra/vault/policies.tf의 deny 경로(`capabilities = ["deny"]`)를 전부
@@ -537,15 +542,23 @@ Test-Group 'ir' {
         $x = Find-Heading $docs[$k] '월간 점검'
         if ($null -ne $x) { $mh = $x; $md = $docs[$k]; break }
     }
-    # M6(2026-12-11 리뷰 F3): break-glass의 try/finally가 못 돈 경우의 잊힌 22/tcp 임시 규칙을 정기적으로 잡는다 — 표의 M6 행에 nsg-cluster ·
-    #   규칙 수 · break-glass 규칙 설명(description) 원문이 함께 있어야 한다
+    # M6(2026-12-11 리뷰 F3 · T114 보정 2026-12-14): break-glass O2의 finally가 못 돈 경우의 열린 채 남은 창을 정기적으로 잡는다 — 신호는
+    #   변수 없는 정기 `tofu -chdir=infra/oci plan`의 break_glass_ssh delete(있으면 C1 · C2로 닫는다)이고 `length(data)` = 1이 읽기 교차 확인이다.
+    #   표의 M6 행이 정확히 1개 · 필수 어구 전부 · 옛 OCI CLI 문면(「수동 제거」 · 「CLI 규칙」) 0
     if ($null -eq $mh) { Assert 'ir-9-monthly: monthly-check section with owner, cadence and the checks M1-M6' $false 'no monthly-check heading' }
     else {
         $sec = Get-SectionInfo $md $mh
         $joined = ($sec | ForEach-Object { $_.Text }) -join "`n"
         $miss = @(@('담당', '주기', 'tofu plan', 'workers-usage', '회전 캘린더', '복호화 리허설') | Where-Object { -not (Test-Has $joined $_) })
-        $m6 = @($sec | Where-Object { $_.Kind -eq 'prose' -and $_.Text -match '^\s*\|\s*M6\s*\|' -and (Test-Has $_.Text 'nsg-cluster') -and (Test-Has $_.Text 'length(data)') -and (Test-Has $_.Text 'break-glass temp ssh (remove me)') })
-        if ($m6.Count -ne 1) { $miss += "M6 row (nsg-cluster + length(data) + 'break-glass temp ssh (remove me)') count=$($m6.Count)" }
+        $m6Rows = @($sec | Where-Object { $_.Kind -eq 'prose' -and $_.Text -match '^\s*\|\s*M6\s*\|' })
+        if ($m6Rows.Count -ne 1) { $miss += "M6 rows=$($m6Rows.Count) (want 1)" }
+        else {
+            $r6 = $m6Rows[0].Text
+            # fix-r1 F1(d): 규칙 수 ≠ 1 또는 description 규칙 ≠ 0 = 상태 밖 규칙 → break-glass 「실패 시」 같은 항목
+            #   fix-r2 N3: description 규칙 0인데 규칙 수 ≠ 1(부트스트랩 잔여 · 콘솔 규칙) = 멈추고 사용자에게(되풀이 금지)
+            $miss += @(@('nsg-cluster', 'tofu -chdir=infra/oci plan', 'break_glass_ssh', 'delete', 'length(data)', 'C1', 'C2', 'break-glass temp ssh (remove me)', '상태 밖 규칙', '멈추고 사용자에게') | Where-Object { -not (Test-Has $r6 $_) } | ForEach-Object { "M6 row lacks '$_'" })
+            $miss += @(@('수동 제거', 'CLI 규칙') | Where-Object { Test-Has $r6 $_ } | ForEach-Object { "M6 row still says '$_'" })
+        }
         Assert 'ir-9-monthly: monthly-check section with owner, cadence and the checks M1-M6' ($miss.Count -eq 0) "missing: $($miss -join ', ')"
     }
 }
@@ -720,11 +733,24 @@ Test-Group 'rl' {
 # ---------- bg: break-glass ----------
 Test-Group 'bg' {
     $d = $docs['break-glass']
-    $ids = @('bg-1-ssh22', 'bg-2-argo-admin', 'bg-3-generate-root')
+    $ids = @('bg-1-ssh22', 'bg-2-argo-admin', 'bg-3-generate-root', 'bg-4-no-oci-cli-rule', 'bg-5-apply-lines', 'bg-6-readme-index')
     if ($null -eq $d) { foreach ($id in $ids) { Assert $id $false (Missing 'break-glass') }; return }
     $checks = @(
-        # bg-1: finally가 못 돈 경우(창 강제 종료 · 전원)의 정기 안전망 = 월간 점검 M6(리뷰 F3)
-        @('bg-1-ssh22', '22', @('nsg-cluster', '/32', '자동 제거', 'finally', 'oci network nsg rules list', 'hostnames-and-access.md', '](incident-response.md#월간-점검)', 'M6'), @()),
+        # bg-1(T114 보정 2026-12-14 — 계약 hostnames-and-access.md §오리진 보호 3중): 22는 OpenTofu 변수 break_glass_ssh_cidr로만 연다 —
+        #   저장한 plan(-out) → tofu show -json 기계 판정(break_glass_ssh[0] create 1 · 닫기는 delete 1) → sha256 기록 · apply 직전 해시 재대조 →
+        #   Read-Host yes → apply, O2의 finally가 닫기 plan을 같은 판정으로 통과시킨 뒤에만 자동 apply, 못 하면 수동 C1(판정) · C2(apply).
+        #   finally가 못 돈 경우(창 강제 종료 · 전원)의 정기 안전망 = 월간 점검 M6(리뷰 F3). 옛 OCI CLI 규칙 add/remove는 0.
+        #   fix-r1: 「닫을 것 없음」은 description 규칙 수 0으로 확인(F1 — 상태 밖 규칙 · errored.tfstate state push · import VD-BG-1) · 닫기 전용
+        #   -target 대안 C1t(F2) · 지연된 data 읽기 STOP 문구(리뷰 답 6) · 입력 검사 Test-BgCidr = 비공인 /32 거부(F4) · 같은 /32 창(F9) · -auto-approve 0
+        @('bg-1-ssh22', '22', @('nsg-cluster', '/32', '자동 제거', 'break_glass_ssh_cidr', 'break_glass_ssh[0]', '-out=', 'tofu show -json', 'delete', 'finally',
+                'Get-FileHash -Algorithm SHA256', '해시 재대조', 'Read-Host', 'C1', 'C2', 'oci network nsg rules list', 'hostnames-and-access.md', '](incident-response.md#월간-점검)', 'M6',
+                'length(data[?description==', '상태 밖 규칙', 'errored.tfstate', 'state push', 'tofu -chdir=infra/oci import', 'networkSecurityGroups/', 'VD-BG-1',
+                'C1t', '-target=oci_core_network_security_group_security_rule.break_glass_ssh[0]', 'deferred data read', 'Test-BgCidr', '같은 /32',
+                # fix-r2: N1 push 거부 → 저장소 밖 운영자 전용 위치로 옮김 · N3 선언 밖 규칙(부트스트랩 잔여 · 콘솔) = 멈추고 사용자에게 + 규칙 링크 ·
+                #   N4 O1 사전 확인 · N5 E1(판정 — lineage · serial · 주소) / E2(해시 재대조 → push) · N6 \z · N7 VD-BG-1 평시 사전 확인(P)
+                'Move-Item', 'LOCALAPPDATA', 'T014 temp ssh (remove me)', '](../../.claude/rules/infra.md#opentofu)', 'showing only the declared rules', '멈추고 사용자에게',
+                'description 규칙이 이미', 'E1', 'E2', 'state pull', 'lineage', '/32\z', '평시 사전 확인', '-generate-config-out', 'cluster_self_all'),
+            @('nsg rules add', 'nsg rules remove', '-lock=false', '-auto-approve')),
         # bg-2: `argocd account bcrypt --password`는 평문을 argv로 넘긴다 — 위생 규칙(argv 0)의 예외를 문면에 밝히고, 명령줄 감사가 켜져 있으면
         #   블록이 비밀번호를 묻기 전에 멈춘다(리뷰 F11). stdin 대안은 출력에서 해시만 남긴다 — 사용자 이름 인자가 빠진 옛 예시
         #   `htpasswd -niB`(사용법 오류 · 출력 'admin:' 접두)는 0(fix-r2 N4)
@@ -738,6 +764,129 @@ Test-Group 'bg' {
         $miss = @($c[2] | Where-Object { -not (Test-Has $joined $_) })
         $bad = @($c[3] | Where-Object { Test-Has $joined $_ })
         Assert "$($c[0]): section (H3 containing '$($c[1])')" ($miss.Count -eq 0 -and $bad.Count -eq 0) "missing in section: $($miss -join ', '); forbidden present: $($bad -join ', ')"
+    }
+    # bg-4(T114 보정 2026-12-14): 문서 전체(검증 · 되돌리기 · 관련 문서 표 포함)에 옛 OCI CLI 임시 규칙 경로가 남지 않는다 — 규칙 add/remove 명령 0 ·
+    #   「OCI CLI 임시 규칙」 · 「수동 제거」 문구 0
+    $old = @('nsg rules add', 'nsg rules remove', 'OCI CLI 임시 규칙', '수동 제거')
+    $hits = @($old | Where-Object { Test-Has $d.Text $_ } | ForEach-Object { "'$_' x$(Get-Count $d.Text $_)" })
+    Assert 'bg-4-no-oci-cli-rule: break-glass.md as a whole has no OCI CLI temporary-rule path left (no nsg rules add/remove, no OCI CLI 임시 규칙 / 수동 제거 wording)' ($hits.Count -eq 0) "found: $($hits -join ' | ')"
+
+    # bg-5(fix-r1 F8 · fix-r2 범위 확장): break-glass 22 경로의 tofu 명령 허용 목록. 대상 = 22 절(H3) · 「검증」 H2 · 「되돌리기」 H2의 모든 코드 펜스 +
+    #   문서 전체 산문의 인라인 코드.
+    #   - 펜스: 정보 문자열이 정확히 'powershell'이 아닌데 tofu를 담으면 FAIL(pwsh · 정보 문자열 없음 등). powershell 펜스는 PowerShell 파서로 읽는다
+    #     (구문 오류 FAIL).
+    #   - 명령: 이름이 tofu · tofu.exe(경로 포함 · 대소문자 무시)인 CommandAst. & · . 호출의 명령 이름이 리터럴이 아니면 FAIL(간접 호출 — 무엇을
+    #     부르는지 정적으로 볼 수 없다). Invoke-Expression · iex · Start-Process 계열 0.
+    #   - 하위 명령 허용: plan · show · output · apply · import · state list · state push(블록 첫 줄 '# P '인 평시 사전 확인 블록만 init 추가 ·
+    #     '# E1 '인 errored.tfstate 판정 블록만 읽기 전용 state pull 추가 — 원격 lineage · serial은 show -json에 없다). 그 밖(destroy · force-unlock …) FAIL.
+    #   - 플래그 허용(하위 명령별 · 그 밖은 FAIL — -force · -auto-approve · -replace · -lock=false · -refresh=false …): 모든 명령에 -chdir 정확히 1개 =
+    #     -chdir=infra/oci(P 블록의 init · plan만 -chdir=$vd) · plan: -input=false · -out=$…Plan · -var · -detailed-exitcode · -target(C1t 블록만 · 정확한 주소) ·
+    #     P 블록만 -generate-config-out= · show: -json · output: -raw · apply: -input=false · import: -input=false · -var · init(P): -input=false ·
+    #     state list/push: 없음. -var 값은 break_glass_ssh_cidr=$… 만.
+    #   - 위치 인자: apply = 저장한 plan 변수($…Plan) 정확히 1 · plan · init = 0 · import = 2 · state push = 1 · apply >= 3 · -target >= 1.
+    #   - 인라인 코드(산문): tofu를 담은 스팬에 destroy가 있으면 FAIL · apply가 있으면 $…Plan 변수를 이름으로 담아야 한다.
+    $bgTarget = '-target=oci_core_network_security_group_security_rule.break_glass_ssh[0]'
+    $bh = Find-Heading $d '22' 3
+    $p5 = @(); $nApply = 0; $nTarget = 0; $nBlocks = 0; $nTofu = 0
+    if ($null -eq $bh) { $p5 += "no H3 containing '22'" }
+    else {
+        # Get-SectionInfo는 쉼표로 배열을 돌려준다 — 변수에 받은 뒤 더한다(@(Get-…)는 한 겹 더 싸인다)
+        $scopeInfo = Get-SectionInfo $d $bh; $scopeInfo = @($scopeInfo)
+        foreach ($h2 in @('^검증(?![가-힣])', '^되돌리기(?![가-힣])')) { $hx = Find-Heading $d $h2 2; if ($null -ne $hx) { $si = Get-SectionInfo $d $hx; $scopeInfo += $si } else { $p5 += "no H2 matching $h2" } }
+        $fences = New-Object System.Collections.Generic.List[object]; $cur = $null; $curInfo = ''
+        foreach ($e in $scopeInfo) {
+            if ($e.Kind -eq 'fence') {
+                if ($null -eq $cur) { $cur = New-Object System.Collections.Generic.List[string]; $curInfo = ([regex]::Match($e.Text, '^\s*(?:`{3,}|~{3,})(.*)$').Groups[1].Value).Trim() }
+                else { $fences.Add([pscustomobject]@{ Info = $curInfo; Text = ($cur -join "`n") }); $cur = $null }
+                continue
+            }
+            if ($e.Kind -eq 'code' -and $null -ne $cur) { $cur.Add($e.Text) }
+        }
+        $nBlocks = $fences.Count
+        $allow = @{
+            'plan' = '^-(input=false|out=\$\w*Plan|var|detailed-exitcode|target=.+)$'; 'show' = '^-json$'; 'output' = '^-raw$'; 'apply' = '^-input=false$'
+            'import' = '^-(input=false|var)$'; 'state list' = '^$'; 'state push' = '^$'; 'state pull' = '^$'; 'init' = '^-input=false$'
+        }
+        $posCount = @{ 'plan' = 0; 'apply' = 1; 'import' = 2; 'state list' = 0; 'state push' = 1; 'state pull' = 0; 'init' = 0 }
+        foreach ($fb in $fences) {
+            $first = ($fb.Text -split "`n")[0]
+            if (-not [string]::Equals($fb.Info, 'powershell', [StringComparison]::Ordinal)) {
+                if ($fb.Text -match '(?i)\btofu(\.exe)?\b') { $p5 += "fence with info string '$($fb.Info)' (not 'powershell') contains tofu (first line '$first')" }
+                continue
+            }
+            $isP = $first.StartsWith('# P '); $isC1t = $first.StartsWith('# C1t '); $isE1 = $first.StartsWith('# E1 ')
+            $tk = $null; $er = $null
+            $ast = [System.Management.Automation.Language.Parser]::ParseInput($fb.Text, [ref]$tk, [ref]$er)
+            if ($er.Count -gt 0) { $p5 += "block '$first': $($er.Count) parse error(s), first at line $($er[0].Extent.StartLineNumber): $($er[0].Message)"; continue }
+            foreach ($c in $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] }, $true)) {
+                $el = @($c.CommandElements); $line = $c.Extent.Text
+                if ($el.Count -eq 0) { continue }
+                $literal = $el[0] -is [System.Management.Automation.Language.StringConstantExpressionAst]
+                if ($c.InvocationOperator -ne 'Unknown' -and -not $literal) { $p5 += "indirect call ($($c.InvocationOperator)) with a non-literal command name (block '$first'): $line"; continue }
+                $name = if ($literal) { $el[0].Value } else { '' }
+                if ($name -match '(?i)^(invoke-expression|iex|start-process|saps|start)$') { $p5 += "dynamic execution '$name' (block '$first'): $line"; continue }
+                if ($name -notmatch '(?i)(^|[\\/])tofu(\.exe)?$') { continue }
+                $nTofu++
+                $flags = @(); $pos = @(); $vals = @()
+                for ($k = 1; $k -lt $el.Count; $k++) {
+                    $t = $el[$k].Extent.Text
+                    if ($el[$k] -is [System.Management.Automation.Language.CommandParameterAst] -or $t -match '^["'']?-') {
+                        $f = $t.Trim('"', "'"); $flags += $f
+                        if (($f -ceq '-var' -or $f -ceq '-target') -and $k + 1 -lt $el.Count) { $k++; $vals += , @($f, $el[$k].Extent.Text.Trim('"', "'")) }
+                    } else { $pos += $el[$k] }
+                }
+                $sub = if ($pos.Count -gt 0) { "$($pos[0].Extent.Text)".Trim('"', "'") } else { '' }
+                $restStart = 1
+                if ($sub -ceq 'state' -and $pos.Count -gt 1) { $sub = 'state ' + "$($pos[1].Extent.Text)".Trim('"', "'"); $restStart = 2 }
+                $rest = @($pos | Select-Object -Skip $restStart)
+                $okSubs = @('plan', 'show', 'output', 'apply', 'import', 'state list', 'state push') + $(if ($isP) { @('init') } else { @() }) + $(if ($isE1) { @('state pull') } else { @() })
+                if ($okSubs -cnotcontains $sub) { $p5 += "tofu subcommand '$sub' not allowed (block '$first'): $line"; continue }
+                $chdirs = @($flags | Where-Object { $_ -like '-chdir=*' })
+                $wantChdir = if ($isP -and @('init', 'plan') -ccontains $sub) { '-chdir=$vd' } else { '-chdir=infra/oci' }
+                if ($chdirs.Count -ne 1 -or -not [string]::Equals($chdirs[0], $wantChdir, [StringComparison]::Ordinal)) { $p5 += "tofu without exactly one $wantChdir (block '$first'): $line" }
+                foreach ($f in @($flags | Where-Object { $_ -notlike '-chdir=*' })) {
+                    $okF = $f -cmatch $allow[$sub]
+                    if ($f -like '-generate-config-out=*') { $okF = ($isP -and $sub -ceq 'plan') }
+                    if (-not $okF) { $p5 += "tofu $sub flag '$f' not allowed (block '$first'): $line" }
+                }
+                foreach ($v in $vals) {
+                    if ($v[0] -ceq '-var' -and $v[1] -notmatch '^break_glass_ssh_cidr=\$\w+$') { $p5 += "-var value '$($v[1])' is not break_glass_ssh_cidr=`$… (block '$first'): $line" }
+                }
+                foreach ($f in @($flags | Where-Object { $_ -like '-target*' })) {
+                    $nTarget++
+                    if ($sub -cne 'plan' -or -not $isC1t -or -not [string]::Equals($f, $bgTarget, [StringComparison]::Ordinal)) { $p5 += "-target outside the C1t close plan or not exactly '$bgTarget' (block '$first'): $line" }
+                }
+                if ($posCount.ContainsKey($sub) -and $rest.Count -ne $posCount[$sub]) { $p5 += "tofu $sub takes $($posCount[$sub]) positional argument(s), got $($rest.Count) (block '$first'): $line" }
+                if ($sub -ceq 'apply') {
+                    $nApply++
+                    if ($rest.Count -ne 1 -or -not ($rest[0] -is [System.Management.Automation.Language.VariableExpressionAst]) -or $rest[0].VariablePath.UserPath -notmatch 'Plan$') { $p5 += "apply without exactly one saved-plan variable argument (block '$first'): $line" }
+                }
+            }
+        }
+    }
+    # 인라인 코드 — 문서 전체 산문
+    foreach ($e in @($d.Info | Where-Object { $_.Kind -eq 'prose' })) {
+        foreach ($m in [regex]::Matches($e.Text, '(`+)(.+?)\1')) {
+            $span = $m.Groups[2].Value
+            if ($span -notmatch '(?i)\btofu(\.exe)?\b') { continue }
+            if ($span -match '(?i)\bdestroy\b') { $p5 += "inline code L$($e.Index + 1) names destroy: ``$span``" }
+            if ($span -match '(?i)\bapply\b' -and $span -notmatch '\$\w*Plan\b') { $p5 += "inline code L$($e.Index + 1) has apply without a saved-plan variable: ``$span``" }
+        }
+    }
+    Assert 'bg-5-apply-lines: break-glass 22 tofu allow-list -- every fence in the 22 H3 + verification/rollback H2s is powershell when it holds tofu and parses; tofu/tofu.exe commands use only plan/show/output/apply/import/state list/state push (init only in P, state pull only in E1), -chdir=infra/oci, per-subcommand flags (no -force/-auto-approve/-replace/-lock=false), apply = one saved-plan variable (>= 3), -target only in the C1t close plan (>= 1); no indirect & call; inline code: no tofu destroy, tofu apply names a saved plan' ($null -ne $bh -and $p5.Count -eq 0 -and $nApply -ge 3 -and $nTarget -ge 1) "fences=$nBlocks tofu-commands=$nTofu applies=$nApply targets=$nTarget; $($p5 -join ' | ')"
+
+    # bg-6(fix-r1 F3): docs/README.md 색인의 break-glass 줄이 OpenTofu 변수 절차를 말한다(옛 「OCI CLI」 0)
+    $bg6 = 'bg-6-readme-index: docs/README.md break-glass index line describes the OpenTofu variable procedure (break_glass_ssh_cidr, saved-plan judgment, finally auto-close), no OCI CLI'
+    if ($null -eq $readme) { Assert $bg6 $false "missing: $readmePath" }
+    else {
+        $rl = @($readme.Lines | Where-Object { $_.Contains('](runbooks/break-glass.md)') })
+        $p6 = @()
+        if ($rl.Count -ne 1) { $p6 += "README lines linking runbooks/break-glass.md = $($rl.Count) (want 1)" }
+        else {
+            $p6 += @(@('break_glass_ssh_cidr', '저장 plan 판정', 'finally', '자동 닫기') | Where-Object { -not (Test-Has $rl[0] $_) } | ForEach-Object { "lacks '$_'" })
+            if (Test-Has $rl[0] 'OCI CLI') { $p6 += "still says 'OCI CLI'" }
+        }
+        Assert $bg6 ($p6.Count -eq 0) ($p6 -join ' | ')
     }
 }
 

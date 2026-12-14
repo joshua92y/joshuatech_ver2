@@ -37,6 +37,11 @@
 #   - NSG ingress 규칙은 두 부류뿐이다: platform NSG의 443/tcp ← Cloudflare IPv4 CIDR(source_type CIDR_BLOCK) / cluster NSG의
 #     자기참조(source_type NETWORK_SECURITY_GROUP, source = 그 NSG 자신). 그 외 ingress(0.0.0.0/0·다른 포트·local/var 간접
 #     배선)는 미분류 = FAIL. EGRESS 규칙은 분류 대상이 아니다(ingress 구멍을 만들 수 없음; 개수만 보고).
+#   - break-glass 22(T114 보정 2026-12-14 — 계약 hostnames-and-access.md §오리진 보호 3중): 규칙 config의 planned 인스턴스 0은 fail closed지만
+#     예외가 정확히 하나다 — 주소 oci_core_network_security_group_security_rule.break_glass_ssh · count가 var.break_glass_ssh_cidr를 참조 ·
+#     for_each 없음 · 인스턴스 0(기본값 plan). 인스턴스가 있으면 22/tcp ← CIDR이라 미분류 FAIL(nsg-3 · nsg-4), 창이 열린 채 남은 상태의 기본값
+#     plan은 그 규칙의 delete로 plan-2 FAIL이다. 모양은 [tf-text] nsg-bg-1 · nsg-bg-2, 예외 논리는 합성 plan 자기 시험 nsg-bg-3..6(자격 불필요),
+#     변수 validation은 nsg-bg-7(그 변수 블록만 담은 임시 디렉터리 — 프로바이더 · 백엔드 · 자격 없음)이 고정한다.
 #   - platform 규칙의 source는 값과 출처를 둘 다 검사한다: planned 값이 알려져 있으면 0.0.0.0/0은 무조건 거부하고 Cloudflare
 #     공표 CIDR 집합($cloudflareCidrs)에 있어야 한다; 표현식은 리터럴 CF CIDR / each.value·each.key(for_each가
 #     data.cloudflare_ip_ranges 참조) / data.cloudflare_ip_ranges 직접 참조만 허용한다(var·local 출처는 값이 맞아도 거부).
@@ -97,7 +102,7 @@
 #     있던 동안 TF_VAR_operator_email 없는 셸의 apply 가 admin-github·admin-github-ssh 의 include 이메일을 T011 값(GitHub 기본 이메일)
 #     에서 기본값으로 조용히 바꿨다(운영자 잠금 위험) — validate 는 이를 잡지 못하므로 원문으로 고정한다(cf-vars-1, 블록 부재도 FAIL).
 #
-# 단언 수: 62 (tool 1, enc 1, dir 3, validate 6, plan 2, nsg 4, sl 1, inst 3, bucket 4, iam 7, dg 2, kms 3, lc 2, budget 1, access 1, cf-vars 1, tunnel 2, vt 18 — T076에서 vt-14b 추가)
+# 단언 수: 70 (tool 1, enc 1, env 1, dir 3, validate 6, plan 2, nsg 4, nsg-bg 7, sl 1, inst 3, bucket 4, iam 7, dg 2, kms 3, lc 2, budget 1, access 1, cf-vars 1, tunnel 2, vt 18 — T076에서 vt-14b, T114 보정 2026-12-14에서 nsg-bg-1..7 · fix-r1에서 env-1 추가)
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
@@ -160,6 +165,23 @@ function Invoke-NativeUtf8([string]$exe, [string[]]$nativeArgs) {
 # tofu 실행(-chdir 방식) — Invoke-NativeUtf8 경유.
 function Invoke-Tofu([string]$dir, [string[]]$tofuArgs) {
     return Invoke-NativeUtf8 'tofu' (@("-chdir=$dir") + @($tofuArgs))
+}
+
+# 프로세스 env에서 이름들을 지운다(자식 프로세스에 「없음」으로 보이게) — 지운 이름 → 원래 값 표를 돌려준다(값은 어디에도 출력하지 않는다).
+# Restore-ProcessEnv가 그 표로 되돌린다. env-1이 자식 프로세스에서 「없음(빈 값 아님)」과 복원을 확인한다.
+# Remove-Item Env:로 지운다 — [Environment]::SetEnvironmentVariable(n, $null)은 PowerShell이 $null을 ""로 넘겨 변수가 빈 문자열로 남고 자식이
+# 그 빈 값을 상속한다(2026-12-14 실측: env-1 빨강 'VAULT_ADDR=empty,VAULT_TOKEN=empty' · nsg-bg-7 null 사례 'var.break_glass_ssh_cidr is ""').
+function Clear-ProcessEnv([string[]]$names) {
+    $saved = [ordered]@{}
+    foreach ($n in $names) {
+        $cur = [Environment]::GetEnvironmentVariable($n, 'Process')
+        if ($null -ne $cur) { $saved[$n] = $cur; Remove-Item -LiteralPath "Env:$n" -ErrorAction SilentlyContinue }
+    }
+    return $saved
+}
+function Restore-ProcessEnv($saved) {
+    if ($null -eq $saved) { return }
+    foreach ($k in @($saved.Keys)) { [Environment]::SetEnvironmentVariable($k, [string]$saved[$k], 'Process') }
 }
 
 # ---------- plan JSON 순회 헬퍼(전부 방어적 — 키가 없으면 빈 배열/$null) ----------
@@ -387,6 +409,35 @@ try {
         Assert $encName $ok (Clip "console before=$($before.CodePage) forced=$($forced.CodePage) after-call=$afterTxt (restore ok=$restoreOk); exit=$($r.code) non-ascii bytes=$nonAscii parse=[$parseErr] got=[$got] expected=[$expected] err=$($r.err)")
     }
 
+    # ---------- 0c. 프로세스 env 지우기 · 복원 가드(자격 증명 · tofu 불필요) ----------
+    # validate-vault(VAULT_ADDR · VAULT_TOKEN)와 nsg-bg-7(TF_VAR_break_glass_ssh_cidr)이 쓰는 Clear-ProcessEnv가 자식 프로세스에 그 이름을
+    # 「없음」으로 보이게 하는지(빈 문자열로 남기지 않는지), Restore-ProcessEnv가 부모 값을 되돌리는지 합성 값으로 본다. 셸에 실제 값이
+    # 있으면 메모리에만 잡아 두었다가 끝에 되돌린다 — 자식은 absent/empty/set만 말하고 값은 어디에도 출력하지 않는다.
+    Test-Group 'env-1' {
+        $envName = 'env-1: Clear-ProcessEnv removes VAULT_ADDR and VAULT_TOKEN from the process env so a child process sees them absent (not empty), and Restore-ProcessEnv puts the parent values back (synthetic values, never printed)'
+        $names = @('VAULT_ADDR', 'VAULT_TOKEN')
+        $synthetic = @{ VAULT_ADDR = 'http://synthetic-addr.invalid:8200'; VAULT_TOKEN = 'synthetic-not-a-token' }
+        $outer = Clear-ProcessEnv $names
+        $r = $null; $inner = $null; $after = @{}
+        try {
+            foreach ($n in $names) { [Environment]::SetEnvironmentVariable($n, $synthetic[$n], 'Process') }
+            $inner = Clear-ProcessEnv $names
+            try {
+                $child = "foreach (`$n in 'VAULT_ADDR', 'VAULT_TOKEN') { `$v = [Environment]::GetEnvironmentVariable(`$n); if (`$null -eq `$v) { `"`$n=absent`" } elseif (`$v -eq '') { `"`$n=empty`" } else { `"`$n=set`" } }"
+                $enc = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($child))
+                $r = Invoke-NativeUtf8 'pwsh' @('-NoProfile', '-NonInteractive', '-EncodedCommand', $enc)
+            } finally { Restore-ProcessEnv $inner }
+            foreach ($n in $names) { $after[$n] = [string]::Equals([Environment]::GetEnvironmentVariable($n, 'Process'), $synthetic[$n], [StringComparison]::Ordinal) }
+        } finally {
+            foreach ($n in $names) { Remove-Item -LiteralPath "Env:$n" -ErrorAction SilentlyContinue }
+            Restore-ProcessEnv $outer
+        }
+        $seen = (@("$($r.out)" -split "`n" | ForEach-Object { $_.Trim() } | Where-Object { $_ }) -join ',')
+        $nCleared = if ($null -eq $inner) { 0 } else { $inner.Count }
+        $ok = ($null -ne $r -and $r.code -eq 0 -and [string]::Equals($seen, 'VAULT_ADDR=absent,VAULT_TOKEN=absent', [StringComparison]::Ordinal) -and $nCleared -eq 2 -and $after['VAULT_ADDR'] -and $after['VAULT_TOKEN'])
+        Assert $envName $ok "child saw [$seen] (want VAULT_ADDR=absent,VAULT_TOKEN=absent); cleared=$nCleared (want 2); restored equal: VAULT_ADDR=$($after['VAULT_ADDR']) VAULT_TOKEN=$($after['VAULT_TOKEN']); exit=$($r.code)"
+    }
+
     $ociTf = if (Test-Path -LiteralPath $ociDir -PathType Container) { @(Get-ChildItem -LiteralPath $ociDir -File -Filter '*.tf').Count } else { 0 }
     $cfTf = if (Test-Path -LiteralPath $cfDir -PathType Container) { @(Get-ChildItem -LiteralPath $cfDir -File -Filter '*.tf').Count } else { 0 }
     Assert 'dir-1: infra/oci contains *.tf' ($ociTf -gt 0) "missing or empty: $ociDir (written in T007+)"
@@ -446,12 +497,9 @@ try {
         Assert $vaultValName $false 'precondition failed (needs tofu on PATH + infra/vault/*.tf present)'
     } else {
         Test-Group $vaultInitName {
-            $savedVaultEnv = @{}
-            foreach ($n in @('VAULT_ADDR', 'VAULT_TOKEN')) {
-                $cur = [Environment]::GetEnvironmentVariable($n, 'Process')
-                if ($null -ne $cur) { $savedVaultEnv[$n] = $cur; [Environment]::SetEnvironmentVariable($n, $null, 'Process') }
-            }
-            $cleared = @($savedVaultEnv.Keys) -join ','   # 이름만 — 값은 절대 출력하지 않는다
+            # Clear-ProcessEnv(env-1이 자식 프로세스에서 「없음」을 확인한다) — 이름만 남기고 값은 절대 출력하지 않는다
+            $savedVaultEnv = Clear-ProcessEnv @('VAULT_ADDR', 'VAULT_TOKEN')
+            $cleared = @($savedVaultEnv.Keys) -join ','
             try {
                 $copy = New-TfValidateCopy $vaultDir
                 $r = Invoke-Tofu $copy @('init', '-backend=false', '-input=false', '-no-color')
@@ -460,9 +508,7 @@ try {
                 $valid = $false
                 try { $vj = $v.out | ConvertFrom-Json; $valid = ($v.code -eq 0 -and $vj.valid -eq $true) } catch { $valid = $false }
                 Assert $vaultValName $valid (Clip "copy=$copy exit=$($v.code) cleared-env=[$cleared] out=$($v.out) err=$($v.err)")
-            } finally {
-                foreach ($k in @($savedVaultEnv.Keys)) { [Environment]::SetEnvironmentVariable($k, $savedVaultEnv[$k], 'Process') }
-            }
+            } finally { Restore-ProcessEnv $savedVaultEnv }
         }
     }
 
@@ -501,16 +547,24 @@ try {
     # ---------- 3. NSG [plan] — T009 문면: nsg-node-a-platform(443/tcp ← Cloudflare IPv4, for_each) + nsg-cluster(자기참조 all, 두 노드 공유) ----------
     # plan 시점엔 NSG id가 unknown이라 planned 값의 nsg_ids·(자기참조) source가 비어 있다 — NSG 소속·자기참조·VNIC 배선은
     # configuration의 참조(references)로 판정하고, direction·protocol·port·source_type·CIDR source는 planned 값으로 판정한다.
-    $nsgAll = @(); $nsgPlatform = @(); $nsgCluster = @()
-    if ($script:planJson) {
-        $nsgAll = Get-Config 'oci_core_network_security_group'
-        $nsgPlatform = @($nsgAll | Where-Object { "$($_.name)" -match '(?i)node[-_]?a' })
-        $nsgCluster = @($nsgAll | Where-Object { "$($_.name)" -match '(?i)cluster' -and "$($_.name)" -notmatch '(?i)node[-_]?[ab]' })
+    # NSG 집합(현재 $script:planJson 기준) — 실제 plan과 3a 자기 시험(합성 plan)이 같은 함수를 쓴다.
+    function Get-NsgSets {
+        $all = @(); $pl = @(); $cl = @()
+        if ($script:planJson) {
+            $all = Get-Config 'oci_core_network_security_group'; $all = @($all)
+            $pl = @($all | Where-Object { "$($_.name)" -match '(?i)node[-_]?a' })
+            $cl = @($all | Where-Object { "$($_.name)" -match '(?i)cluster' -and "$($_.name)" -notmatch '(?i)node[-_]?[ab]' })
+        }
+        $ok = ($all.Count -eq 2 -and $pl.Count -eq 1 -and $cl.Count -eq 1)
+        $detail = "NSG resources=$($all.Count) [$(@($all | ForEach-Object { "$($_.name)" }) -join ', ')] (want exactly 2: platform label ~ node[-_]a, cluster label ~ cluster); platform=$($pl.Count), cluster=$($cl.Count)"
+        return @{ all = $all; platform = $pl; cluster = $cl; ok = $ok; detail = $detail }
     }
+    $nsgSets = Get-NsgSets
+    $nsgAll = @($nsgSets.all); $nsgPlatform = @($nsgSets.platform); $nsgCluster = @($nsgSets.cluster)
     # NSG 집합 게이트: 정확히 2개(platform 1 + cluster 1). nsg-1..4 전부 이 게이트를 먼저 통과해야 한다 — NSG가 0개일 때
     # "위반 규칙 0개"로 공허하게 PASS하는 일을 막는다(fail closed).
-    $nsgSetOk = ($nsgAll.Count -eq 2 -and $nsgPlatform.Count -eq 1 -and $nsgCluster.Count -eq 1)
-    $nsgSetDetail = "NSG resources=$($nsgAll.Count) [$(@($nsgAll | ForEach-Object { "$($_.name)" }) -join ', ')] (want exactly 2: platform label ~ node[-_]a, cluster label ~ cluster); platform=$($nsgPlatform.Count), cluster=$($nsgCluster.Count)"
+    $nsgSetOk = $nsgSets.ok
+    $nsgSetDetail = $nsgSets.detail
 
     # 참조 문자열이 NSG 리소스 <label>을 가리키는가 — 정확히 그 주소이거나 그 속성('cluster'가 'cluster_x'에 걸리지 않게 ordinal)
     function Test-NsgRef([string]$ref, [string]$label) {
@@ -641,21 +695,40 @@ try {
         , @(($n -ge 1 -and $bad.Count -eq 0), "platform ingress rules=$n (egress skipped=$egress); $($bad -join ' | ')")
     }
 
+    # break-glass 예외(FR-015 · T114 보정 2026-12-14 — 계약 hostnames-and-access.md §오리진 보호 3중 1항): nsg-3 · nsg-4의 fail-closed
+    # 「no planned instance」에서 빠지는 config는 이것 하나다. 조건 넷 전부: (1) 주소가 정확히(ordinal) $bgExemptAddress — break_glass_ssh2 ·
+    # module.<x>.… 같은 닮은 주소는 아니다 (2) planned 인스턴스 0 (3) for_each 없음 (4) count_expression이 var.break_glass_ssh_cidr를 참조한다
+    # — 인스턴스 0의 이유가 「그 변수 = null(기본값)」일 때만 예외이고, unknown for_each나 다른 count로 0이 된 경우는 덮지 않는다.
+    # 인스턴스가 있으면(변수를 준 plan · 열린 창) 예외가 아니다 — 22/tcp ← CIDR이라 Get-RuleClass가 미분류로 FAIL한다(nsg-bg-4).
+    $bgExemptAddress = 'oci_core_network_security_group_security_rule.break_glass_ssh'
+    function Test-BreakGlassClosed($rc, $insts) {
+        if (-not [string]::Equals("$($rc.address)", $bgExemptAddress, [StringComparison]::Ordinal)) { return $false }
+        if (@($insts).Count -ne 0) { return $false }
+        if ($null -ne $rc.for_each_expression) { return $false }
+        $cr = Get-Refs $rc.count_expression
+        return (@(@($cr) | Where-Object { [string]::Equals("$_", 'var.break_glass_ssh_cidr', [StringComparison]::Ordinal) }).Count -ge 1)
+    }
+
+    # nsg-3 · nsg-4 본문은 함수다 — 실제 plan(PlanAssert)과 3a 자기 시험(합성 plan, 자격 불필요)이 같은 코드를 돈다.
+    # 둘 다 호출자 범위의 $nsgSetOk · $nsgSetDetail · $nsgPlatform · $nsgCluster(동적 범위)와 $script:planJson을 읽는다.
     # 노드 B에 붙은 NSG(nsg-1이 {cluster}만이라고 단언)의 모든 ingress 규칙이 cluster 자기참조여야 한다 — CIDR 출처 ingress 0.
-    PlanAssert 'nsg-3: node B has no CIDR-sourced ingress -- every ingress rule on every NSG attached to node B is the cluster NSG self-reference' {
+    function Measure-Nsg3 {
         if (-not $nsgSetOk) { return , @($false, $nsgSetDetail) }
         $ib = @((Get-Config 'oci_core_instance') | Where-Object { "$($_.name)" -match '(?i)node[-_]?b' })
         if ($ib.Count -ne 1) { return , @($false, "node B instance configs=$($ib.Count) (want exactly 1)") }
         $lb = Get-VnicNsgLabels $ib[0]
         if ($lb.Count -eq 0) { return , @($false, 'node B VNIC references no NSG resource directly (nsg_ids empty or indirect) -- fail closed') }
         $ruleCfg = Get-Config 'oci_core_network_security_group_security_rule'
-        $n = 0; $egress = 0; $bad = @()
+        $n = 0; $egress = 0; $bgClosed = 0; $bad = @()
         foreach ($rc in $ruleCfg) {
             $attached = $false
             foreach ($r in (Get-Refs $rc.expressions.network_security_group_id)) { foreach ($l in $lb) { if (Test-NsgRef $r $l) { $attached = $true } } }
             if (-not $attached) { continue }
             $insts = Get-PlannedFor $rc.address
-            if ($insts.Count -eq 0) { $bad += "$($rc.address): no planned instance (unknown count/for_each?) -- fail closed"; continue }
+            if ($insts.Count -eq 0) {
+                if (Test-BreakGlassClosed $rc $insts) { $bgClosed++; continue }
+                $bad += "$($rc.address): no planned instance (unknown count/for_each?) -- fail closed"; continue
+            }
             foreach ($pi in $insts) {
                 if ("$($pi.values.direction)" -eq 'EGRESS') { $egress++; continue }
                 $n++
@@ -663,18 +736,21 @@ try {
                 if ((Get-RuleClass $rc $pi ([ref]$why)) -ne 'cluster-self') { $bad += "$($pi.address): source_type=$($pi.values.source_type) source='$($pi.values.source)' -- $($why -join '; ')" }
             }
         }
-        , @(($bad.Count -eq 0), "node B NSGs=[$($lb -join ', ')]; ingress rules on them=$n (egress skipped=$egress); $($bad -join ' | ')")
+        return , @(($bad.Count -eq 0), "node B NSGs=[$($lb -join ', ')]; ingress rules on them=$n (egress skipped=$egress; break-glass-closed=$bgClosed); $($bad -join ' | ')")
     }
 
     # 분류 사각지대 차단: 모든 NSG ingress 규칙은 두 부류 중 하나여야 하고(0.0.0.0/0·다른 포트·local/var 간접 배선 = 미분류)
     # 두 부류 모두 1개 이상이어야 한다(규칙 0개로 공허하게 PASS 금지).
-    PlanAssert 'nsg-4: every NSG ingress rule classifies as platform-443-from-Cloudflare-CIDR or cluster-self-reference (>= 1 each; unclassified = 0: no 0.0.0.0/0, no other ports, no indirect NSG refs)' {
+    function Measure-Nsg4 {
         if (-not $nsgSetOk) { return , @($false, $nsgSetDetail) }
         $ruleCfg = Get-Config 'oci_core_network_security_group_security_rule'
-        $nPlatform = 0; $nCluster = 0; $egress = 0; $bad = @()
+        $nPlatform = 0; $nCluster = 0; $egress = 0; $bgClosed = 0; $bad = @()
         foreach ($rc in $ruleCfg) {
             $insts = Get-PlannedFor $rc.address
-            if ($insts.Count -eq 0) { $bad += "$($rc.address): no planned instance (unknown count/for_each?) -- fail closed"; continue }
+            if ($insts.Count -eq 0) {
+                if (Test-BreakGlassClosed $rc $insts) { $bgClosed++; continue }
+                $bad += "$($rc.address): no planned instance (unknown count/for_each?) -- fail closed"; continue
+            }
             foreach ($pi in $insts) {
                 if ("$($pi.values.direction)" -eq 'EGRESS') { $egress++; continue }
                 $why = @()
@@ -685,7 +761,229 @@ try {
             }
         }
         $ok = ($bad.Count -eq 0 -and $nPlatform -ge 1 -and $nCluster -ge 1)
-        , @($ok, "platform-443-cf=$nPlatform, cluster-self=$nCluster, egress(skipped)=$egress; unclassified: $($bad -join ' | ')")
+        return , @($ok, "platform-443-cf=$nPlatform, cluster-self=$nCluster, egress(skipped)=$egress, break-glass-closed=$bgClosed; unclassified: $($bad -join ' | ')")
+    }
+
+    PlanAssert 'nsg-3: node B has no CIDR-sourced ingress -- every ingress rule on every NSG attached to node B is the cluster NSG self-reference' { Measure-Nsg3 }
+    PlanAssert 'nsg-4: every NSG ingress rule classifies as platform-443-from-Cloudflare-CIDR or cluster-self-reference (>= 1 each; unclassified = 0: no 0.0.0.0/0, no other ports, no indirect NSG refs)' { Measure-Nsg4 }
+
+    # ---------- 3a. break-glass 22 (FR-015 · T114 보정 2026-12-14) — [tf-text] 2 + 자기 시험 4(합성 plan) + 무자격 validation 1 ----------
+    # 계약 hostnames-and-access.md §오리진 보호 3중 1항: 22는 평시 닫힘 · break-glass는 OpenTofu 변수 break_glass_ssh_cidr(기본 null)로
+    # nsg-cluster에 운영자 <ip>/32 22/tcp 규칙 하나(oci_core_network_security_group_security_rule.break_glass_ssh · count 0/1)를 열고 닫는다.
+    # 하네스 쪽 계약: 기본값 plan에서 이 주소 하나만 계획 인스턴스 0을 허용하고(nsg-3 · nsg-4의 fail-closed 예외 — Test-BreakGlassClosed),
+    # 인스턴스가 있으면(변수를 준 plan · 셸에 TF_VAR_break_glass_ssh_cidr) 22/tcp ← CIDR이라 미분류 FAIL이다. 창이 열린 채 남은 상태의
+    # 기본값 plan은 그 규칙의 delete를 보이므로 plan-2가 FAIL한다(예외 없음 — .claude/rules/infra.md: 정기 plan의 그 delete = 창을 닫고 기록).
+    # [plan] 단언은 운영자 자격이 있어야 돌므로(하네스 예외) 예외 논리는 합성 plan 객체로 자격 없이 따로 시험한다(nsg-bg-3..6).
+    $bgRuleType = 'oci_core_network_security_group_security_rule'
+    $bgAddr = "$bgRuleType.break_glass_ssh"
+    $bgDesc = 'break-glass temp ssh (remove me)'
+
+    # nsg-bg-1 [tf-text]: 규칙 블록 정확히 1 + 계약 꼴 그대로(각 인수 정확히 1번 · 값은 계약 리터럴/참조) + 변수 블록(기본 null · validation).
+    Test-Group 'nsg-bg-1' {
+        $bad = @()
+        $rules = Get-TfResourceBlocks $ociDir $bgRuleType
+        $bg = @(@($rules) | Where-Object { [string]::Equals("$($_.name)", 'break_glass_ssh', [StringComparison]::Ordinal) })
+        if ($bg.Count -ne 1) { $bad += "resource $bgAddr blocks=$($bg.Count) (want exactly 1)" }
+        else {
+            $b = $bg[0].body
+            $want = [ordered]@{
+                'count'                     = '^\s*count\s*=\s*var\.break_glass_ssh_cidr\s*==\s*null\s*\?\s*0\s*:\s*1\s*$'
+                'network_security_group_id' = '^\s*network_security_group_id\s*=\s*oci_core_network_security_group\.cluster\.id\s*$'
+                'direction'                 = '^\s*direction\s*=\s*"INGRESS"\s*$'
+                'protocol'                  = '^\s*protocol\s*=\s*"6"\s*$'
+                'source'                    = '^\s*source\s*=\s*var\.break_glass_ssh_cidr\s*$'
+                'source_type'               = '^\s*source_type\s*=\s*"CIDR_BLOCK"\s*$'
+                'stateless'                 = '^\s*stateless\s*=\s*false\s*$'
+                'description'               = '^\s*description\s*=\s*"' + [regex]::Escape($bgDesc) + '"\s*$'
+                'min'                       = '^\s*min\s*=\s*22\s*$'
+                'max'                       = '^\s*max\s*=\s*22\s*$'
+            }
+            foreach ($k in $want.Keys) {
+                $keyN = ([regex]('(?m)^\s*' + [regex]::Escape($k) + '\s*=')).Matches($b).Count
+                $valN = ([regex]('(?m)' + $want[$k])).Matches($b).Count
+                if ($keyN -ne 1 -or $valN -ne 1) { $bad += "${k}: assignments=$keyN, contract form=$valN (want 1/1)" }
+            }
+            # 중첩 블록 · 메타 인수: tcp_options 1 · destination_port_range 1 — 그 밖(source_port_range · udp/icmp · for_each · lifecycle · provider) 0
+            foreach ($p in @(@('tcp_options\s*\{', 1), @('destination_port_range\s*\{', 1), @('source_port_range', 0), @('udp_options', 0), @('icmp_options', 0), @('for_each', 0), @('lifecycle', 0), @('(?m)^\s*provider\s*=', 0))) {
+                $n = ([regex]$p[0]).Matches($b).Count
+                if ($n -ne $p[1]) { $bad += "'$($p[0])' occurrences=$n (want $($p[1]))" }
+            }
+        }
+        $vars = Get-TfVariableBlocks $ociDir
+        $v = @(@($vars) | Where-Object { [string]::Equals("$($_.name)", 'break_glass_ssh_cidr', [StringComparison]::Ordinal) })
+        if ($v.Count -ne 1) { $bad += "variable break_glass_ssh_cidr blocks=$($v.Count) (want exactly 1)" }
+        else {
+            $vb = $v[0].body
+            if ($vb -notmatch '(?m)^\s*type\s*=\s*string\s*$') { $bad += 'variable: type = string missing' }
+            if (([regex]'(?m)^\s*default\s*=\s*null\s*$').Matches($vb).Count -ne 1 -or ([regex]'(?m)^\s*default\s*=').Matches($vb).Count -ne 1) { $bad += 'variable: exactly one default = null required (default = no rule)' }
+            if ($vb -match '(?m)^\s*nullable\s*=\s*false') { $bad += 'variable: nullable = false (null is the closed state)' }
+            $val = @(([regex]'validation\s*\{').Matches($vb))
+            if ($val.Count -lt 1 -or $vb -notmatch '(?m)^\s*condition\s*=' -or $vb -notmatch '(?m)^\s*error_message\s*=') { $bad += "variable: validation block with condition + error_message missing (validation blocks=$($val.Count))" }
+            # 둘째 validation(fix-r1 F4): 비공인 /32 거부 — cidrcontains + try(HCL은 || 양쪽을 평가한다) · 범위 리터럴은 정확히 이 9개(그 밖 따옴표 CIDR 0)
+            $wantRanges = @('0.0.0.0/8', '10.0.0.0/8', '100.64.0.0/10', '127.0.0.0/8', '169.254.0.0/16', '172.16.0.0/12', '192.168.0.0/16', '224.0.0.0/4', '240.0.0.0/4')
+            $gotRanges = @(([regex]'"(\d{1,3}(?:\.\d{1,3}){3}/\d{1,2})"').Matches($vb) | ForEach-Object { $_.Groups[1].Value })
+            $missR = @($wantRanges | Where-Object { $gotRanges -cnotcontains $_ }); $extraR = @($gotRanges | Where-Object { $wantRanges -cnotcontains $_ })
+            $dupR = $gotRanges.Count - @($gotRanges | Sort-Object -Unique).Count
+            $hasCidrContains = $vb.Contains('cidrcontains('); $hasTry = $vb.Contains('try(')
+            if ($val.Count -ne 2 -or -not $hasCidrContains -or -not $hasTry -or $missR.Count -gt 0 -or $extraR.Count -gt 0 -or $dupR -ne 0) {
+                $bad += "variable: want exactly 2 validation blocks (IPv4 /32 form + non-public rejection via try/cidrcontains over exactly the 9 ranges); blocks=$($val.Count) cidrcontains=$hasCidrContains try=$hasTry missing=[$($missR -join ',')] extra=[$($extraR -join ',')] duplicates=$dupR"
+            }
+        }
+        Assert "nsg-bg-1: exactly one $bgAddr block in the contract form (count = var.break_glass_ssh_cidr == null ? 0 : 1; nsg = oci_core_network_security_group.cluster.id; INGRESS; protocol `"6`"; CIDR_BLOCK; source = var.break_glass_ssh_cidr; stateless false; description `"$bgDesc`"; tcp destination port 22..22 only) and variable break_glass_ssh_cidr (type string, default null, validation) [tf-text]" ($bad.Count -eq 0) ($bad -join ' | ')
+    }
+
+    # nsg-bg-2 [tf-text]: break_glass_ssh 밖의 NSG 규칙 블록은 22를 언급하지 않는다 — 숫자 토큰 22(앞이 . / 글자가 아닌 것 — CIDR 접미 /22 제외)
+    # 0 · destination_port_range의 리터럴 min..max가 22를 덮지 않는다 · min/max가 리터럴 정수가 아니면 fail closed. 다른 규칙 블록 >= 1(공허 금지).
+    Test-Group 'nsg-bg-2' {
+        $rules = Get-TfResourceBlocks $ociDir $bgRuleType
+        $others = @(@($rules) | Where-Object { -not [string]::Equals("$($_.name)", 'break_glass_ssh', [StringComparison]::Ordinal) })
+        $bad = @()
+        foreach ($r in $others) {
+            if ($r.body -match '(?<![\w./])22(?![\w.])') { $bad += "$($r.file):$($r.name) has a numeric token 22" }
+            foreach ($m in ([regex]'destination_port_range\s*\{([^{}]*)\}').Matches($r.body)) {
+                $mn = [regex]::Match($m.Groups[1].Value, '(?m)^\s*min\s*=\s*(\d+)\s*$'); $mx = [regex]::Match($m.Groups[1].Value, '(?m)^\s*max\s*=\s*(\d+)\s*$')
+                if (-not ($mn.Success -and $mx.Success)) { $bad += "$($r.file):$($r.name) destination_port_range min/max are not literal integers -- fail closed" }
+                elseif ([int]$mn.Groups[1].Value -le 22 -and [int]$mx.Groups[1].Value -ge 22) { $bad += "$($r.file):$($r.name) destination_port_range $($mn.Groups[1].Value)..$($mx.Groups[1].Value) covers 22" }
+            }
+        }
+        Assert "nsg-bg-2: no NSG security rule block other than break_glass_ssh mentions port 22 (no numeric token 22, no literal destination_port_range covering 22; >= 1 other rule block) [tf-text]" ($others.Count -ge 1 -and $bad.Count -eq 0) "other rule blocks=$($others.Count) [$(@($others | ForEach-Object { $_.name }) -join ', ')]; bad: $($bad -join ' | ')"
+    }
+
+    # ---- 자기 시험(nsg-bg-3..6): 합성 plan으로 nsg-3 · nsg-4 함수를 그대로 돈다(자격 · tofu 불필요) ----
+    # 합성 plan은 tofu show -json의 configuration · planned_values를 helper가 읽는 키만큼 재현한다. count_expression 꼴
+    # ({"references":["var.break_glass_ssh_cidr"]})과 count 0이면 planned 인스턴스가 없다는 것은 오프라인 terraform_data 프로브로 실측한
+    # 모양이다(2026-12-14). JSON 왕복(ConvertTo-Json → ConvertFrom-Json)으로 실제 plan 파싱과 같은 객체 형식을 만든다.
+    # break_glass_ssh 꼴 규칙 config — 주소 · 이름 · count 참조를 바꿔 닮은 주소를 만든다. $forEachRefs가 있으면 count 대신 for_each.
+    function New-BgRuleCfg([string]$address, [string]$name, [string[]]$countRefs = @('var.break_glass_ssh_cidr'), [string[]]$forEachRefs = $null) {
+        $c = @{ address = $address; mode = 'managed'; type = $bgRuleType; name = $name
+            expressions = @{ network_security_group_id = @{ references = @('oci_core_network_security_group.cluster.id', 'oci_core_network_security_group.cluster') }; source = @{ references = @('var.break_glass_ssh_cidr') } }
+        }
+        if ($null -ne $forEachRefs) { $c.for_each_expression = @{ references = $forEachRefs } } else { $c.count_expression = @{ references = $countRefs } }
+        return $c
+    }
+    # 열린 창의 planned 인스턴스: 22/tcp ← 203.0.113.7/32(RFC 5737 문서용 주소)
+    function New-BgOpenInstance([string]$address = "$bgAddr[0]") {
+        return @{ address = $address; mode = 'managed'; type = $bgRuleType; name = 'break_glass_ssh'; index = 0
+            values = @{ direction = 'INGRESS'; protocol = '6'; source = '203.0.113.7/32'; source_type = 'CIDR_BLOCK'; stateless = $false; description = $bgDesc
+                tcp_options = @(@{ destination_port_range = @(@{ min = 22; max = 22 }); source_port_range = @() })
+            }
+        }
+    }
+    # 기준 합성 plan: NSG 2(node_a_platform · cluster) · 인스턴스 2(VNIC nsg_ids 참조 = nsg-1 문면) · 규칙 2(443 ← CF for_each 1 인스턴스 ·
+    # cluster 자기참조) + 기본값의 break_glass_ssh config(-NoBreakGlass면 뺀다) + 추가 config/인스턴스.
+    function New-BgSynthPlan([object[]]$extraCfg = @(), [object[]]$extraPlanned = @(), [switch]$NoBreakGlass) {
+        $ref = { param([string]$l) @{ references = @("oci_core_network_security_group.$l.id", "oci_core_network_security_group.$l") } }
+        $cfg = [Collections.Generic.List[object]]::new()
+        $cfg.Add(@{ address = 'oci_core_network_security_group.node_a_platform'; mode = 'managed'; type = 'oci_core_network_security_group'; name = 'node_a_platform'; expressions = @{} })
+        $cfg.Add(@{ address = 'oci_core_network_security_group.cluster'; mode = 'managed'; type = 'oci_core_network_security_group'; name = 'cluster'; expressions = @{} })
+        $cfg.Add(@{ address = 'oci_core_instance.node_a'; mode = 'managed'; type = 'oci_core_instance'; name = 'node_a'; expressions = @{ create_vnic_details = @(@{ nsg_ids = @{ references = @('oci_core_network_security_group.node_a_platform.id', 'oci_core_network_security_group.node_a_platform', 'oci_core_network_security_group.cluster.id', 'oci_core_network_security_group.cluster') } }) } })
+        $cfg.Add(@{ address = 'oci_core_instance.node_b'; mode = 'managed'; type = 'oci_core_instance'; name = 'node_b'; expressions = @{ create_vnic_details = @(@{ nsg_ids = @{ references = @('oci_core_network_security_group.cluster.id', 'oci_core_network_security_group.cluster') } }) } })
+        $cfg.Add(@{ address = "$bgRuleType.node_a_platform_443"; mode = 'managed'; type = $bgRuleType; name = 'node_a_platform_443'; expressions = @{ network_security_group_id = (& $ref 'node_a_platform'); source = @{ references = @('each.value') } }; for_each_expression = @{ references = @('data.cloudflare_ip_ranges.cloudflare.ipv4_cidrs', 'data.cloudflare_ip_ranges.cloudflare') } })
+        $cfg.Add(@{ address = "$bgRuleType.cluster_self_all"; mode = 'managed'; type = $bgRuleType; name = 'cluster_self_all'; expressions = @{ network_security_group_id = (& $ref 'cluster'); source = (& $ref 'cluster') } })
+        if (-not $NoBreakGlass) { $cfg.Add((New-BgRuleCfg $bgAddr 'break_glass_ssh')) }
+        foreach ($c in @($extraCfg)) { if ($null -ne $c) { $cfg.Add($c) } }
+        $pl = [Collections.Generic.List[object]]::new()
+        $pl.Add(@{ address = "$bgRuleType.node_a_platform_443[`"173.245.48.0/20`"]"; mode = 'managed'; type = $bgRuleType; name = 'node_a_platform_443'; index = '173.245.48.0/20'
+                values = @{ direction = 'INGRESS'; protocol = '6'; source = '173.245.48.0/20'; source_type = 'CIDR_BLOCK'; stateless = $false; description = 'Cloudflare IPv4 -> 443/tcp'; tcp_options = @(@{ destination_port_range = @(@{ min = 443; max = 443 }); source_port_range = @() }) }
+            })
+        $pl.Add(@{ address = "$bgRuleType.cluster_self_all"; mode = 'managed'; type = $bgRuleType; name = 'cluster_self_all'; values = @{ direction = 'INGRESS'; protocol = 'all'; source_type = 'NETWORK_SECURITY_GROUP'; stateless = $false } })
+        foreach ($p in @($extraPlanned)) { if ($null -ne $p) { $pl.Add($p) } }
+        $obj = @{ format_version = '1.2'; planned_values = @{ root_module = @{ resources = $pl.ToArray() } }; configuration = @{ root_module = @{ resources = $cfg.ToArray() } } }
+        return ($obj | ConvertTo-Json -Depth 32 | ConvertFrom-Json)
+    }
+    # 합성 plan 하나로 nsg-3 · nsg-4를 실제 함수 그대로 평가한다. $script:planJson은 호출자가 저장 · 복원한다. NSG 집합 변수는 이 함수
+    # 범위에서 가린다(동적 범위 — 스크립트 범위의 실제 값은 건드리지 않는다).
+    function Invoke-BgCase($plan) {
+        $script:planJson = $plan
+        $nsgSets = Get-NsgSets
+        $nsgAll = @($nsgSets.all); $nsgPlatform = @($nsgSets.platform); $nsgCluster = @($nsgSets.cluster); $nsgSetOk = $nsgSets.ok; $nsgSetDetail = $nsgSets.detail
+        $r3 = Measure-Nsg3; $r4 = Measure-Nsg4
+        return @{ ok3 = [bool]$r3[0]; d3 = [string]$r3[1]; ok4 = [bool]$r4[0]; d4 = [string]$r4[1] }
+    }
+    function Format-BgCase([string]$label, $c) { return "$label nsg-3=$($c.ok3) [$($c.d3)] nsg-4=$($c.ok4) [$($c.d4)]" }
+
+    Test-Group 'nsg-bg-3' {
+        $saved = $script:planJson
+        try { $ctl = Invoke-BgCase (New-BgSynthPlan -NoBreakGlass); $def = Invoke-BgCase (New-BgSynthPlan) }
+        finally { $script:planJson = $saved }
+        $ok = ($ctl.ok3 -and $ctl.ok4 -and $def.ok3 -and $def.ok4 -and $def.d3.Contains('break-glass-closed=1') -and $def.d4.Contains('break-glass-closed=1'))
+        Assert "nsg-bg-3: [self-test, no credentials] default-variable plan ($bgAddr config with count over var.break_glass_ssh_cidr, 0 planned instances) passes nsg-3 and nsg-4 through the single zero-instance exception (break-glass-closed=1); the control plan without that config passes too" $ok (Clip ((Format-BgCase 'control:' $ctl) + '; ' + (Format-BgCase 'default:' $def)) 900)
+    }
+    Test-Group 'nsg-bg-4' {
+        $saved = $script:planJson
+        try { $open = Invoke-BgCase (New-BgSynthPlan -extraPlanned @((New-BgOpenInstance))) }
+        finally { $script:planJson = $saved }
+        $tok = "$bgAddr[0]:"
+        $ok = (-not $open.ok3 -and -not $open.ok4 -and $open.d3.Contains($tok) -and $open.d4.Contains($tok))
+        Assert "nsg-bg-4: [self-test] open-window plan (break_glass_ssh[0] = 22/tcp from 203.0.113.7/32) fails nsg-3 and nsg-4 with that instance reported unclassified (no exception once an instance exists)" $ok (Clip (Format-BgCase 'open:' $open) 900)
+    }
+    Test-Group 'nsg-bg-5' {
+        $saved = $script:planJson
+        try { $oth = Invoke-BgCase (New-BgSynthPlan -extraCfg @((New-BgRuleCfg "$bgRuleType.other" 'other' @('var.other_count')))) }
+        finally { $script:planJson = $saved }
+        $tok = "$bgRuleType.other: no planned instance"
+        $ok = (-not $oth.ok3 -and -not $oth.ok4 -and $oth.d3.Contains($tok) -and $oth.d4.Contains($tok))
+        Assert "nsg-bg-5: [self-test] another zero-instance rule config ($bgRuleType.other on nsg-cluster) next to the closed break_glass_ssh still fails closed in nsg-3 and nsg-4 (no planned instance)" $ok (Clip (Format-BgCase 'other:' $oth) 900)
+    }
+    Test-Group 'nsg-bg-6' {
+        $saved = $script:planJson
+        $res = @()
+        try {
+            $variants = @(
+                @('look-alike name break_glass_ssh2 (count over the same variable, beside the real one)', (New-BgSynthPlan -extraCfg @((New-BgRuleCfg "${bgAddr}2" 'break_glass_ssh2'))), "${bgAddr}2: no planned instance"),
+                @('module-prefixed address module.bg.<...>.break_glass_ssh', (New-BgSynthPlan -NoBreakGlass -extraCfg @((New-BgRuleCfg "module.bg.$bgAddr" 'break_glass_ssh'))), "module.bg.${bgAddr}: no planned instance"),
+                @('real address but for_each instead of count', (New-BgSynthPlan -NoBreakGlass -extraCfg @((New-BgRuleCfg $bgAddr 'break_glass_ssh' -forEachRefs @('data.oci_core_vcn.unknown')))), "${bgAddr}: no planned instance"),
+                @('real address but count over another variable', (New-BgSynthPlan -NoBreakGlass -extraCfg @((New-BgRuleCfg $bgAddr 'break_glass_ssh' @('var.other_count')))), "${bgAddr}: no planned instance")
+            )
+            foreach ($v in $variants) {
+                $c = Invoke-BgCase $v[1]
+                $res += @{ label = $v[0]; ok = (-not $c.ok3 -and -not $c.ok4 -and $c.d3.Contains($v[2]) -and $c.d4.Contains($v[2])); text = (Format-BgCase "$($v[0]):" $c) }
+            }
+        } finally { $script:planJson = $saved }
+        $bad = @($res | Where-Object { -not $_.ok } | ForEach-Object { $_.text })
+        Assert "nsg-bg-6: [self-test] no exception for look-alikes -- break_glass_ssh2, a module-prefixed address, the real address with for_each, the real address with count over another variable: each still fails closed in nsg-3 and nsg-4" ($res.Count -eq 4 -and $bad.Count -eq 0) (Clip "variants=$($res.Count); not failing closed: $($bad -join ' | ')" 900)
+    }
+
+    # nsg-bg-7: validation 행동 — infra/oci의 변수 블록만 담은 임시 디렉터리(프로바이더 · 백엔드 · 자격 없음, 끝나면 삭제)에서 tofu plan.
+    # 받음 = exit 0, 거부 = exit != 0 이고 stderr에 'Invalid value for variable' + 'break_glass_ssh_cidr'(그 변수의 validation 때문). 셸의
+    # TF_VAR_break_glass_ssh_cidr는 실행 동안만 프로세스 env에서 지운다(null 사례가 공허해지지 않게 · 값은 출력하지 않는다).
+    Test-Group 'nsg-bg-7' {
+        $name = 'nsg-bg-7: break_glass_ssh_cidr validation offline (temp dir holding only that variable block; no providers, no backend, no credentials): null and the RFC 5737 /32s 203.0.113.7, 192.0.2.10, 198.51.100.9 accepted; 0.0.0.0/0, 203.0.113.0/24, 203.0.113.7, 999.1.1.1/32, 2001:db8::1/128, 203.0.113.07/32, the empty string and the non-public /32s 0.0.0.0, 10.0.7.9, 127.0.0.1, 169.254.169.254, 192.168.1.2, 100.64.0.1, 224.0.0.1, 255.255.255.255, 172.31.255.254 rejected by that variable''s validation'
+        if (-not $tofuOk) { Assert $name $false 'precondition failed: tofu not on PATH'; return }
+        $allVars = Get-TfVariableBlocks $ociDir   # 변수에 먼저 받는다 — @(Get-X …)는 중첩 배열(위 헬퍼 주석)
+        $vb = @(@($allVars) | Where-Object { [string]::Equals("$($_.name)", 'break_glass_ssh_cidr', [StringComparison]::Ordinal) })
+        if ($vb.Count -ne 1) { Assert $name $false "variable break_glass_ssh_cidr blocks=$($vb.Count) in infra/oci (want exactly 1)"; return }
+        $dir = Join-Path ([IO.Path]::GetTempPath()) ('tofu-bgvar-' + [guid]::NewGuid().ToString('N'))
+        New-Item -ItemType Directory -Path $dir | Out-Null
+        $script:validateCopies += $dir   # 생성 즉시 등록 — 스크립트 끝 finally가 지운다
+        [IO.File]::WriteAllText((Join-Path $dir 'variables.tf'), ('variable "break_glass_ssh_cidr" {' + $vb[0].body + "}`n"), [Text.UTF8Encoding]::new($false))
+        # Clear-ProcessEnv로 지운다(env-1이 자식에서 「없음」을 확인 — 빈 문자열로 남으면 null 사례가 var.break_glass_ssh_cidr is "" 로
+        # 거부된다: 2026-12-14 실측). 끝나면 Restore-ProcessEnv가 원래 값(있었을 때만)을 되돌린다.
+        $savedTfVar = Clear-ProcessEnv @('TF_VAR_break_glass_ssh_cidr')
+        $seen = @(); $bad = @()
+        try {
+            if ($null -ne [Environment]::GetEnvironmentVariable('TF_VAR_break_glass_ssh_cidr', 'Process')) { $bad += 'TF_VAR_break_glass_ssh_cidr is still present in the process env (fail closed)' }
+            # 꼴 거부 7 + 비공인 /32 거부 9(fix-r1 F4 — 0/8 · 10/8 · 127/8 · 169.254/16 · 192.168/16 · 100.64/10 · 224/4 · 240/4(255.255.255.255) ·
+            # 172.16/12) + 받음 4(null · RFC 5737 세 대역 — 픽스처 · 런북 예시가 쓴다)
+            $cases = @(@($null, $true), @('203.0.113.7/32', $true), @('192.0.2.10/32', $true), @('198.51.100.9/32', $true),
+                @('0.0.0.0/0', $false), @('203.0.113.0/24', $false), @('203.0.113.7', $false),
+                @('999.1.1.1/32', $false), @('2001:db8::1/128', $false), @('203.0.113.07/32', $false), @('', $false),
+                @('0.0.0.0/32', $false), @('10.0.7.9/32', $false), @('127.0.0.1/32', $false), @('169.254.169.254/32', $false), @('192.168.1.2/32', $false),
+                @('100.64.0.1/32', $false), @('224.0.0.1/32', $false), @('255.255.255.255/32', $false), @('172.31.255.254/32', $false))
+            foreach ($c in $cases) {
+                $targs = @('plan', '-input=false', '-no-color', '-lock=false')
+                if ($null -ne $c[0]) { $targs += "-var=break_glass_ssh_cidr=$($c[0])" }
+                $r = Invoke-Tofu $dir $targs
+                $label = if ($null -eq $c[0]) { '<null>' } elseif ($c[0] -eq '') { '<empty>' } else { $c[0] }
+                if ($c[1]) {
+                    if ($r.code -eq 0) { $seen += "$label=accepted" } else { $bad += "$label rejected (want accepted): exit=$($r.code) err=$(Clip $r.err 200)" }
+                } else {
+                    $why = ($r.code -ne 0 -and $r.err.Contains('Invalid value for variable') -and $r.err.Contains('break_glass_ssh_cidr'))
+                    if ($why) { $seen += "$label=rejected" } else { $bad += "$label not rejected by the variable validation (exit=$($r.code) err=$(Clip $r.err 160))" }
+                }
+            }
+        } finally { Restore-ProcessEnv $savedTfVar }
+        Assert $name ($bad.Count -eq 0) (Clip "seen: $($seen -join ', '); bad: $($bad -join ' | ')" 900)
     }
 
     # ---------- 3b. 보안 리스트 [plan] — OCI는 SL ∪ NSG로 평가하므로 SL에 ingress가 남으면 NSG 경계가 무의미하다(T009 "SL egress-only") ----------

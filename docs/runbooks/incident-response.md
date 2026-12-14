@@ -195,12 +195,12 @@
 
 | # | 항목 | 방법 | 판정 |
 |---|---|---|---|
-| M1 | `tofu plan` drift 확인 | `tofu -chdir=infra/oci plan` · `tofu -chdir=infra/cloudflare plan` · `tofu -chdir=infra/vault plan`(T099 뒤 `infra/grafana`도) — 운영자 자격 | 전부 `No changes` · destroy 0. drift가 있으면 원인을 찾고 PR로 맞춘다 |
+| M1 | `tofu plan` drift 확인 | `tofu -chdir=infra/oci plan` · `tofu -chdir=infra/cloudflare plan` · `tofu -chdir=infra/vault plan`(T099 뒤 `infra/grafana`도) — 운영자 자격 | 전부 `No changes` · destroy 0. drift가 있으면 원인을 찾고 PR로 맞춘다(`infra/oci`의 `break_glass_ssh[0]` delete는 PR이 아니라 M6) |
 | M2 | `workers-usage` 주간 검사 결과 종합 | 지난 4주의 `tests/platform/workers-usage.tests.ps1` 실행 기록(`report.md`) | 주 1회 빠짐없음 · 일 요청 수 · 변환 수가 한도 대비 여유 — 추세가 오르면 [Workers 한도](#workers-한도) |
 | M3 | 시크릿 회전 캘린더 대조 | [secret-rotation.md](secret-rotation.md) 「캘린더」의 다음 60일 기한 | 기한이 든 항목의 회전 일정을 잡았다 |
 | M4 | 백업 복호화 리허설 여부 | 이번 달 `scripts/backup-verify.ps1` 실행 기록이 있는가 — 없으면 실행(최신 `.age` 2개 · `PRAGMA integrity_check` · `raft snapshot inspect` — 무결성 검증이지 복원 실연이 아니다) | `N passed, 0 failed` |
 | M5 | 백업 오브젝트 나이 · lifecycle 만료 | `svc-verify`로 `joshuatech-backup-platform`의 `k3s/` · `vault/` 가장 오래된 객체 나이(보존 7일 · 30일)와 이전 버전 정리(VD-6) | 보존을 넘긴 객체가 남아 있지 않다 |
-| M6 | `nsg-cluster`에 잊힌 22/tcp 임시 규칙이 없다([break-glass.md](break-glass.md) — `finally` · 「수동 제거」가 둘 다 못 돈 경우의 안전망 · `tofu plan`은 CLI 규칙을 보지 못한다) | 운영자 프로파일 **읽기**(`svc-verify` 정책에는 network 읽기가 없다 — [bootstrap.md](bootstrap.md) §0 표 ③): `$NSG = tofu -chdir=infra/oci output -raw nsg_cluster_id` → `oci network nsg rules list --nsg-id $NSG --query 'length(data)'` · ``oci network nsg rules list --nsg-id $NSG --query 'length(data[?description==`break-glass temp ssh (remove me)`])'`` | 규칙 수 = 1(선언 규칙 — 자기참조 all 하나) · 그 설명의 규칙 0. 아니면 break-glass 「수동 제거」 블록을 곧바로 돌고 사유를 기록한다 |
+| M6 | break-glass 22 창이 열린 채 남지 않았다([break-glass.md](break-glass.md) — O2 `finally`와 C1 · C2가 둘 다 못 돈 경우의 안전망 · T114 보정 2026-12-14) | M1의 정기 `tofu -chdir=infra/oci plan`(변수 `break_glass_ssh_cidr` 없이 — 셸 `TF_VAR_` · tfvars에도 없이)에서 `oci_core_network_security_group_security_rule.break_glass_ssh[0]`의 delete를 찾는다 + 교차 확인 — 운영자 프로파일 **읽기**(`svc-verify` 정책에는 network 읽기가 없다 — [bootstrap.md](bootstrap.md) §0 표 ③): `$NSG = tofu -chdir=infra/oci output -raw nsg_cluster_id` → `oci network nsg rules list --nsg-id $NSG --query 'length(data)'` · ``oci network nsg rules list --nsg-id $NSG --query 'length(data[?description==`break-glass temp ssh (remove me)`])'`` | delete 0 · `nsg-cluster` 규칙 수 = 1(선언 규칙 `cluster_self_all` 하나) · description 규칙 0. delete가 보이면 창이 열린 채 남은 것이다 — break-glass C1 → C2(다른 drift가 판정을 막으면 C1t → C2)로 닫고(승인 없이 닫는 유일한 destroy — `.claude/rules/infra.md`) V로 확인한 뒤 사유 · 닫은 시각을 기록한다. plan이 깨끗한데 description 규칙 ≠ 0이면 상태 밖 규칙이다 — break-glass 「실패 시」 「상태 밖 규칙」(E1 → E2 또는 R1 → R2 → C1 → C2). description 규칙은 0인데 규칙 수 ≠ 1이면 선언 밖 규칙(부트스트랩 잔여 · 콘솔 규칙)이다 — 되풀이하지 말고 멈추고 사용자에게(break-glass 「실패 시」 「선언 밖 규칙」) |
 
 ## 검증
 

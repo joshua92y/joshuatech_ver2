@@ -22,7 +22,7 @@
 | [runbooks/rollback.md](runbooks/rollback.md) | 롤백 런북 — 경로 표(앱 revert · `wrangler rollback` · 플랫폼 revert · CNPG PITR · 단일 DB · Vault · K3s · tofu `prevent_destroy` · DNS, 각 시간 한계) · K3s 롤백 6단계(핀 재설치 → 정지 → 복호화 → 복원 → 기동 → 노드 B 재조인 · `--cluster-reset` 금지 · 계획 다운타임) · 비가역 변경 표(복구 경로 · RPO/RTO) · 구 자원 정리(운영자 몫) |
 | [runbooks/ram-budget.md](runbooks/ram-budget.md) | RAM 예산 런북 — 노드 A ≤ 9 GiB · B ≤ 8 GiB(SC-005) 측정(Mi ÷ 1024 · 3회 · requests 합계 병기) · 초과 시 완화 순서(Argo core → Alloy → dev quota → Redpanda 검토) |
 | [runbooks/incident-response.md](runbooks/incident-response.md) | 사고 대응 런북 — 알림 13개 → 앵커 표(T099 `runbook_url` · 식은 plan 표 링크) · 알림별 첫 대응 · 시나리오 6(노드 A/B · LE 레이트 리밋 · Kafka 디스크 · Dragonfly · Workers 한도) · 월간 점검(담당 · 주기 · M1–M6 — M6 = 잊힌 22 임시 규칙) |
-| [runbooks/break-glass.md](runbooks/break-glass.md) | 비상 경로 런북 — 22 임시 개방(OCI CLI · nsg-cluster · 운영자 /32 · `finally` 자동 제거) · Argo CD admin 재활성 · Vault `generate-root`(recovery key 2/3 + 유효 토큰) |
+| [runbooks/break-glass.md](runbooks/break-glass.md) | 비상 경로 런북 — 22 임시 개방(OpenTofu 변수 `break_glass_ssh_cidr` · 저장 plan 판정 · `finally` 자동 닫기 · nsg-cluster · 운영자 /32) · Argo CD admin 재활성 · Vault `generate-root`(recovery key 2/3 + 유효 토큰) |
 | [runbooks/secret-rotation.md](runbooks/secret-rotation.md) | 시크릿 회전 런북 — 매트릭스(시크릿 → Vault 경로 → 소비자 → 재적재 단계 → 주기) · 회전 공통 순서 · 유출 의심 · Vault 복원 뒤 재투입 · 캘린더 |
 | [runbooks/spec-kit-upgrade.md](runbooks/spec-kit-upgrade.md) | Spec Kit 커스터마이즈 레지스터·업그레이드 절차 |
 | [specs/README.md](../specs/README.md) | feature 인덱스(불변 이력) |

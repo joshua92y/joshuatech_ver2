@@ -83,8 +83,9 @@ resource "oci_core_default_route_table" "default" {
 
 # ---- 보안 리스트 (T009: egress-only) ----
 # ingress 책임은 전부 NSG로 이동했다(nsg-node-a-platform: Cloudflare→443, nsg-cluster: 노드 간 all).
-# SSH(22)는 이제부터 cloudflared 터널로만 접근한다(T011/T014); 임시 SSH가 필요하면
-# T013 절차의 임시 NSG 규칙을 쓴다 — 보안 리스트에 ingress를 되살리지 않는다.
+# SSH(22)는 이제부터 cloudflared 터널로만 접근한다(T011/T014); 부트스트랩 창의 임시 SSH는
+# T013 절차의 임시 NSG 규칙(OCI CLI), 그 뒤의 비상 22는 아래 NSG 절의 break_glass_ssh(변수)다 —
+# 보안 리스트에 ingress를 되살리지 않는다.
 # 적용 순서 주의: 이 SL ingress 제거와 인스턴스 nsg_ids 부착 사이에는 의존성이 없어서
 # 단일 apply에서는 SL 제거가 NSG 부착보다 먼저 실행될 수 있다(수 초의 443 단절 위험).
 # 컷오버 절차는 NSG·인스턴스를 -target으로 먼저 적용한 뒤 SL을 적용한다(runbook 절차 참조).
@@ -175,7 +176,8 @@ resource "oci_core_subnet" "cache" {
 
 # ---- NSG (T009) ----
 # ingress의 유일한 소유자. 규칙 계약(.claude/rules/infra.md):
-#   443 ingress는 Cloudflare IPv4 대역에만 열린다. 0.0.0.0/0 ingress 금지. 22는 절대 공개하지 않는다.
+#   443 ingress는 Cloudflare IPv4 대역에만 열린다. 0.0.0.0/0 ingress 금지. 22는 공개하지 않는다 — 유일한 예외는 아래
+#   break_glass_ssh(운영자 <ip>/32 하나 · nsg-cluster · 변수 break_glass_ssh_cidr로만 열고 닫는다 · 기본 규칙 0).
 
 # Cloudflare 공표 IP 대역(https://api.cloudflare.com/client/v4/ips) — plan 시점에 조회된다.
 # 운영자 plan/apply 시 CLOUDFLARE_API_TOKEN 환경 변수가 필요하다(providers.tf 주석 참조).
@@ -226,6 +228,31 @@ resource "oci_core_network_security_group_security_rule" "cluster_self_all" {
   source_type               = "NETWORK_SECURITY_GROUP"
   stateless                 = false
   description               = "cluster-internal: all protocols between members of nsg-cluster"
+}
+
+# break-glass 22(FR-015 · T114 보정 2026-12-14): var.break_glass_ssh_cidr 가 null(기본)이면 규칙 0, 운영자 <ip>/32 를 주면 nsg-cluster 에
+# 22/tcp ingress 하나. 정본 = specs/003-platform-foundation/contracts/hostnames-and-access.md §오리진 보호 3중, 절차 = docs/runbooks/break-glass.md
+# 「22 임시 개방」(열기 = -var 를 준 plan -out → 판정 → apply, 닫기 = 변수 없는 plan → 이 규칙 delete 1 · 그 밖 0 판정 → apply).
+# nsg-cluster 는 두 노드가 함께 쓰므로 창 동안 노드 B 의 22 도 열린다 — 창은 짧게. 정기 plan 에 이 규칙의 delete 가 보이면 창이 열린 채
+# 남았다는 뜻이다(.claude/rules/infra.md — 승인 없이 닫는 유일한 destroy). 하네스: tests/infra/tofu.tests.ps1 nsg-bg-1 이 이 블록의 모양을,
+# nsg-3 · nsg-4 가 인스턴스 0(기본값) 예외와 인스턴스 1 = 미분류 FAIL 을 고정한다. 이 블록에는 행 끝 주석을 두지 않는다(tf-text 파서).
+resource "oci_core_network_security_group_security_rule" "break_glass_ssh" {
+  count = var.break_glass_ssh_cidr == null ? 0 : 1
+
+  network_security_group_id = oci_core_network_security_group.cluster.id
+  direction                 = "INGRESS"
+  protocol                  = "6"
+  source                    = var.break_glass_ssh_cidr
+  source_type               = "CIDR_BLOCK"
+  stateless                 = false
+  description               = "break-glass temp ssh (remove me)"
+
+  tcp_options {
+    destination_port_range {
+      min = 22
+      max = 22
+    }
+  }
 }
 
 # ---- reserved 공개 IP (T009) ----
@@ -281,6 +308,7 @@ output "node_b_reserved_public_ip" {
 }
 
 # T013/T014 임시 SSH 규칙(tofu 밖, OCI CLI add/remove)의 대상 NSG — instances.tf 머리 주석 5·8단계.
+# break-glass 런북(docs/runbooks/break-glass.md)도 이 값으로 plan 판정(break_glass_ssh[0]의 NSG)과 닫힘 검증(규칙 수 1)을 한다.
 output "nsg_cluster_id" {
   description = "nsg-cluster OCID"
   value       = oci_core_network_security_group.cluster.id
