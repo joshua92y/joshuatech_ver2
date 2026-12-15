@@ -140,6 +140,15 @@ $c = $LASTEXITCODE
 Write-Host ($o.TrimEnd())
 Check 'workers-usage-harness' ($c -eq 0 -and $o -match '(?m)^\d+ passed, 0 failed\r?$') "exit=$c; see workers-usage harness test output above"
 
+# 1b2a10a. observability-harness (T096) — tests/scripts/observability-tests.tests.ps1: tests/platform/observability.tests.ps1 단위 테스트(Grafana Cloud
+#          Prometheus · Loki · Tempo · 알림 규칙 · mute timing · 사용량 + Sentry · [gate] until T098 · T099 · T100 · 가짜 curl 심 · 합성 tasks.md · 실제 Grafana ·
+#          Sentry 접근 없음 · 자식 HOME 계열 임시 · 정적 드리프트(규칙 13 = alert-rules.json = plan 표 · absent() 6 · runbook_url 절대 접두 · README 조인 질의 ·
+#          quickstart US7 보정 문단) · 약 6–8분(r2 2026-12-15 — 실행 16개)). 1b2a9와 같은 규율(OBSERVABILITY_HARNESS_TESTS_ONLY · OBSERVABILITY_HARNESS_SCRIPT 접미).
+$o = pwsh -NoProfile -ExecutionPolicy Bypass -File tests/scripts/observability-tests.tests.ps1 2>&1 | Out-String
+$c = $LASTEXITCODE
+Write-Host ($o.TrimEnd())
+Check 'observability-harness' ($c -eq 0 -and $o -match '(?m)^\d+ passed, 0 failed\r?$') "exit=$c; see observability harness test output above"
+
 # 1b2a11. cutover-harness (T103) — tests/scripts/cutover-tests.tests.ps1: tests/platform/cutover.tests.ps1 단위 테스트(가짜 gh · dig · curl · oci · ssh ·
 #         cloudflared 심 · 합성 기록 · 실제 DNS · 공개 호스트 · OCI · GitHub 접근 없음 · 약 2–2.5분). 자식 프로세스의 HOME · USERPROFILE · APPDATA · LOCALAPPDATA · OneDrive*는 임시
 #         디렉터리다(2026-12-11 사고 — 변이 실행이 실제 ~/.cloudflared 토큰 캐시를 지웠다). 자기검사 SELF-cloudflared는 실행 전후 실제
