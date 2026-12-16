@@ -4,16 +4,18 @@
 
 **리뷰 보정(2026-12-16 같은 날 · 시험 먼저)**: ① 하네스 자식 env를 허용 목록으로 새로 만들고 env 값을 결과 파일로 내보내지 않는다(그전에는 하네스를 부른 셸의 env가 사례마다 `ctl\result.json`에 평문으로 남았다 — 실행자 세션 자격 포함) · 끝에 SELF-canary ② W의 `put` 한 요청만 `VAULT_MAX_RETRIES=0`(vault CLI 재전송 0) · CAS 거부여도 먼저 값 없이 재판정 → 되읽기 — v1이 이 실행의 값이면 `STOP cas-rejected(own-values)`(「다른 기록자」로 잘못 말하지 않는다) ③ `traces_username` 꼴 위반 사례 셋 · 정적 관문 「`$shape` 정규식 일곱 = 하네스 계약표 `$RE`」 ④ 런북 §4 T098 머지 조건(W PASS · SKIP + R 같은 판) · 값 대조 = W 재실행(R은 값을 보지 않는다).
 
+**T099 보정(2026-12-16 · 시험 먼저 — T099 쌍 빌드 때)**: R 하위 정보 줄의 빈 LIST. 라이브 ① · ③에서 정보 줄이 `판독 불가(exit=2 — 판정은 그대로)`였던 것을 vault v2.1.0 `command/kv_list.go`로 확인했다(`-format=json`이면 하위가 없을 때 비-table 갈래가 빈 맵을 `OutputData`로 내고 exit 2 · stderr 0) — 하네스 모의를 그 꼴(stdout `{}` · exit 2)로 바꾸고 사례 `R-18` · `R-18b` · `R-18c` · `R-18d`를 먼저 넣어 빨강을 본 뒤(R-01 · R-18 · R-18b), 블록 R이 그 꼴을 「없음」으로 읽게 고쳤다(stderr가 함께 있으면 그대로 판독 불가). 그 밖 T098 동작은 바꾸지 않았다(§6 「결과」 · §7).
+
 ## 1. 파일
 
 | 파일 | 블록 | 종류 | 줄 | 역할 |
 |---|---|---|---|---|
-| `r1-gc-kv-judge.ps1` | R | 판정(운영자 · 창 D · 쓰기 0) | 282 | `kv/platform/grafana-cloud` 판정 — absent · present(키 일곱 정확) · dead · 키 어긋남 · 읽기 오류 + 하위 `iac` · `alerting`(T099 몫) 있음 · 없음 INFO 한 줄 |
+| `r1-gc-kv-judge.ps1` | R | 판정(운영자 · 창 D · 쓰기 0) | 286 | `kv/platform/grafana-cloud` 판정 — absent · present(키 일곱 정확) · dead · 키 어긋남 · 읽기 오류 + 하위 `iac` · `alerting`(T099 몫) 있음 · 없음 INFO 한 줄 |
 | `w1-gc-kv-seed.ps1` | W | 쓰기(운영자 · 창 D) | 365 | 값 일곱(보안 입력) → 꼴 · 서로 다름(Vault 0) → 도달 · 신원 → root 토큰 → 판정(같으면 SKIP · 다르면 STOP) → `seed` → `kv put -cas=0`(JSON stdin · 그 요청만 `VAULT_MAX_RETRIES=0`) → 되읽기 SHA-256 · v1(비 0이면 CAS여도 재판정) |
-| `harness.ps1` | — | 모의 하네스 | 1310 | 블록 둘을 **사례마다 격리된 자식 pwsh**(env 허용 목록)에서 모의로만 돌린다 · 정적 관문 · SELF-home · SELF-canary · 변이 시험(`-Mutate`)(§6) |
+| `harness.ps1` | — | 모의 하네스 | 1323 | 블록 둘을 **사례마다 격리된 자식 pwsh**(env 허용 목록)에서 모의로만 돌린다 · 정적 관문 · SELF-home · SELF-canary · 변이 시험(`-Mutate`)(§6) |
 | `README.md` | — | — | — | 이 문서 |
 
-줄 수 · sha256(앞 8자)은 마지막 전체 하네스 실행 때의 값이다(리뷰 보정 뒤 · 2026-12-16 · 컨트롤러 재실행 — W finally 「다음」 안내를 끝 줄에 따라 가르도록 고친 뒤 164/164 · 변이 44/44): R `0ae1666e` · W `96f8d1e4` · 하네스 `e2d1bb4e`. 하네스는 블록 규약 대상이 아니다(빈 줄 · 함수 정의가 있다).
+줄 수 · sha256(앞 8자)은 마지막 전체 하네스 실행 때의 값이다(T099 보정 뒤 · 2026-12-16 · 실행 ID 36144fadf9f8 — 168/168 · 변이 45/45): R `2f098ebb` · W `96f8d1e4` · 하네스 `52c817ec`. 그 전(리뷰 보정 뒤 · 컨트롤러 재실행 — W finally 「다음」 안내를 끝 줄에 따라 가르도록 고친 뒤 164/164 · 변이 44/44 · 라이브 세션이 돈 판): R `0ae1666e` · W `96f8d1e4` · 하네스 `e2d1bb4e`. 하네스는 블록 규약 대상이 아니다(빈 줄 · 함수 정의가 있다).
 
 ### 블록 공통 규약(블록 글자에서 확인한 것 — 하네스 정적 관문 `ST-static-<블록>`과 같은 판정)
 
@@ -52,7 +54,7 @@
   - CAS 아님: 없음 = `FAIL put-rejected(not-written)`(쓰지 않음 — 다시 돌려도 된다) · v1 + 되읽기 일치 = PASS(` (response-lost — readback)`) · v1 + 다름 = `STOP race` · 그 밖 = `STOP unconfirmed`.
   - 되읽기 실패 · 어긋남 = STOP(지우지 않는다 · 다시 쓰지 않는다). 쓰기 뒤 STOP의 값 대조는 W를 새 창에서 다시 돌려서 한다(present면 쓰기 0 — `SKIP present-same` = 같은 값 · `STOP present-different` = 다른 값) — R은 값을 보지 않는다.
   - 컨트롤러 결정(CAS 거부 = STOP)을 지켜 own-values도 PASS가 아니라 STOP으로 둔다 — 끝 상태는 PASS와 같으므로 W 재실행의 `SKIP present-same`이 머지 조건을 채운다(런북 §4 T098).
-- **R의 하위 정보 줄**: `vault kv list -format=json kv/platform/grafana-cloud/`의 이름에서 `iac` · `alerting`(T099 — `eso-platform` deny · `infra/grafana` 전용)이 있는지만 내고 그 밖 이름은 수만 낸다 — 판정에 쓰지 않는다(LIST 403이면 「판독 불가」 · 판정 그대로).
+- **R의 하위 정보 줄**: `vault kv list -format=json kv/platform/grafana-cloud/`의 이름에서 `iac` · `alerting`(T099 — `eso-platform` deny · `infra/grafana` 전용)이 있는지만 내고 그 밖 이름은 수만 낸다 — 판정에 쓰지 않는다(LIST 403이면 「판독 불가」 · 판정 그대로). 하위가 없으면 vault CLI가 `-format=json`에서 stdout `{}` · exit 2(stderr 0)로 끝나므로 그 꼴을 「없음」으로 읽는다(T099 보정 2026-12-16 — table 꼴의 stderr `No value found at …` · exit 2도 그대로 「없음」 · `{}`와 stderr 오류 줄이 함께면 「판독 불가」).
 
 ## 3. 판정 셋 · 끝 줄 문법
 
@@ -71,7 +73,7 @@
 - Vault: `r1gc=STOP vault-token-file` · `r1gc=STOP vault-env` · `r1gc=STOP vault-cli-missing` · `r1gc=STOP vault-cli-not-application` · `r1gc=WAIT vault-unreachable` · `r1gc=STOP vault-uninitialized` · `r1gc=STOP vault-sealed` · `r1gc=STOP vault-status` · `r1gc=STOP vault-identity` · `r1gc=STOP input-empty(root-token)` · `r1gc=STOP token-form` · `r1gc=STOP token-lookup` · `r1gc=STOP token-not-root`
 - 판정(재시도 없음): `r1gc=STOP read-error(metadata)` · `r1gc=STOP dead(version=<n>)`(현재 판 삭제 예약 · 파기 · `current_version` 0 · 현재 판 항목 없음) · `r1gc=STOP read-error(kv-get)` · `r1gc=STOP present-unexpected`(키 모자람 이름 · 여분 수만)
 - 예상 밖: `r1gc=STOP error(<단계>)` — 단계 = `start` · `module-logging` · `args` · `clipboard` · `vault` · `root-token` · `judge`
-- 정보 줄(끝 줄 아님 · absent · present 갈래에서 끝 줄 두 줄 위): `INFO kv/platform/grafana-cloud/ 아래(T099 몫 — eso-platform deny · 판정 밖 · LIST 이름만): iac=<있음|없음> · alerting=<있음|없음> · 그 밖 <n>개` · LIST 실패면 `… 판독 불가(exit=<rc> — 판정은 그대로)`
+- 정보 줄(끝 줄 아님 · absent · present 갈래에서 끝 줄 두 줄 위): `INFO kv/platform/grafana-cloud/ 아래(T099 몫 — eso-platform deny · 판정 밖 · LIST 이름만): iac=<있음|없음> · alerting=<있음|없음> · 그 밖 <n>개` · 빈 LIST(`-format=json` — stdout `{}` · exit 2 · stderr 0 — T099 보정 2026-12-16)와 stderr `No value found at …` · exit 2는 `… iac=없음 · alerting=없음 · 그 밖 0개` · 그 밖 LIST 실패면 `… 판독 불가(exit=<rc> — 판정은 그대로)`
 - 다음: `absent` → 블록 W / `present(…)` → 블록 W를 돌려 값을 대조한다(리뷰 보정 2026-12-16 — R은 값 · 해시를 보지 않아 같은 값인지 모른다 · present면 W는 쓰기 0: `SKIP present-same(version=<n>)` = 비밀번호 관리자 값과 같다 → 다시 R → 컨트롤러가 G-PR1 판단 · `STOP present-different` = 다르다 → 사람 판정 · 다시 시드하지 않는다) / STOP · WAIT → 멈추고 사람 판정(덮어쓰지 않는다 · `vault kv get`으로 값을 화면에 내지 않는다)
 - 머지 조건(런북 §4 T098): W 끝 줄 `PASS …` 또는 `SKIP present-same(version=<n>)` + R 끝 줄 `present(…, version=<같은 n>)`.
 
@@ -124,7 +126,7 @@
 
 ### 사례 묶음
 
-`-List` = **164**(정적 3 · 런타임 161 — 모두 자식 프로세스 · 리뷰 보정 전 149). 「묶음」은 하네스 끝 요약의 「묶음별」 이름이다.
+`-List` = **168**(정적 3 · 런타임 165 — 모두 자식 프로세스 · 리뷰 보정 전 149 · T099 보정 전 164). 「묶음」은 하네스 끝 요약의 「묶음별」 이름이다.
 
 | 묶음 | 사례 id | 수 | 무엇 |
 |---|---|---|---|
@@ -132,7 +134,7 @@
 | CB | `CB-<R\|W>-<갈래>` | 14 | 클립보드 점검 일곱 갈래(`default` · `absent` · `policy-off` · `hist1` · `sync1` · `unreadable` · `qword`) × 둘 — STOP 갈래는 입력 · Vault 0 · W는 Grafana 값 안내 줄 |
 | ML | `ML-<R\|W>-<갈래>` | 12 | 모듈 로깅(`policy` · `winpol` · `eff` · `core` · `cfg` · `escape`) × 둘 — 클립보드 · vault 해석 · 입력 0 |
 | PV | `PV-<R\|W>-<갈래>` | 40 | 창 전제 일곱(`tokfile` · `env` · `env-addr` · `env-other` · `cli` · `cliapp` · `args`) · Vault 도달 · 신원 여덟(`unreach` · `garbage` · `uninit` · `sealed` · `status` · `identity` · `identity-absent` · `identity-ctrl`) · root 토큰 다섯(`empty` · `form` · `glc-at-root` · `lookup` · `notroot`) × 둘 — W의 도달 · 신원 갈래는 값 일곱 뒤 · root 토큰 입력 0 |
-| R | `R-01` – `R-17` | 18 | absent · present v1 · v3 · dead 셋 · 키 여섯 · 여덟 · metadata · kv get 403 · 하위 정보 셋 · data 꼴 · metadata 꼴 · 재시도 · 제어열 · 미리 있는 `VAULT_ADDR` |
+| R | `R-01` – `R-18d` | 22 | absent · present v1 · v3 · dead 셋 · 키 여섯 · 여덟 · metadata · kv get 403 · 하위 정보 셋 · data 꼴 · metadata 꼴 · 재시도 · 제어열 · 미리 있는 `VAULT_ADDR` · **빈 LIST 넷**(T099 보정 — `R-18` absent + `{}` · exit 2 → 없음 · `R-18b` present + `{}` → 없음 · `R-18c` 옛 모형 stderr → 없음 · `R-18d` `{}` + stderr 오류 → 판독 불가) |
 | W | `W-01` – `W-25` | 29 | PASS(stdin JSON · `-cas=0` · put 시점 `VAULT_MAX_RETRIES=0` · 키 일곱 · kv v1 = 입력 그대로) · SKIP 둘 · present-different 둘 · present-unexpected 둘 · dead 둘 · `aborted(seed)` · CAS 넷(`W-07` 다른 기록자 → `cas-rejected` · `W-23` 이 실행의 값 → `cas-rejected(own-values)` · `W-24` 재판정 실패 · `W-25` 재판정 absent → 둘 다 `cas-rejected` — 모두 재판정 metadata 2회) · `put-rejected` · 응답 유실 PASS 둘(`W-09` · `W-22` 실물 CLI 모형 — `VAULT_MAX_RETRIES=0`이면 다시 보내지 않는다) · race · unconfirmed 둘 · 되읽기 다섯 · 판정 읽기 오류 둘 · 앞뒤 공백 다듬기 · finally 정리 순서 + `VAULT_MAX_RETRIES` 는 put 바로 뒤 제거 |
 | WV | `W-V-*` | 26 | 값 단계 — 빈 입력 둘 · `hvs.` 둘 · `glsa_` 둘 · charset 넷(공백 · TAB · 전각 · BOM) · shape 열하나(http · 호스트 · 경로 · 로그 호스트만 · `/v1/traces` · `metrics_username` 영문 · **`traces_username` 영문 · URL · 17자리**(리뷰 보정) · 토큰 접두 · 짧은 토큰) · 칸 바꿔 붙이기 셋 · duplicate 둘 — 모두 Vault 호출 0 · 보안 입력 = 그 칸까지 |
 | SC | `SC-01-1` – `SC-05-4` | 19 | 실행 차례(같은 모의 kv를 이어 쓴다) — R absent → W PASS → R present v1 → W 다시 SKIP / R → W `shape` STOP → R absent / R → W PASS → W 다른 token STOP → R present v1 / **R → W `cas-rejected(own-values)` → W 다시 SKIP present-same(version=1) → R present v1 / R → W `cas-rejected`(다른 기록자) → W 다시 = `present-different`(값 대조 · 쓰기 0) → R present v1(R만으로는 구별 안 됨)**(리뷰 보정 — 런북 「값 대조 = W 재실행」) |
@@ -149,6 +151,10 @@
 - **전체 1회**(리뷰 보정 뒤 · 2026-12-16 · 이 디렉터리의 블록 · `-Work` 스크래치 · `-Only` 없음 · 실행 ID 21224fde9570): **사례 164/164 · 단언 6,394/6,394 · 225.9 s · exit 0** · SELF-home 전후 같음 · **SELF-canary 0(파일 651)**.
 - 초록으로 가는 동안 고친 것은 하네스 결함뿐이다(블록 글자는 처음 조립한 그대로 초록): 반복 변수 `$v`가 가짜 값 `$V`를 덮었다(PowerShell 변수 이름은 대소문자 무관 → `$VAL`) · `Run-Scenario`의 `$kv`가 `$KV`를 동적 범위로 가렸다 · `@($null).Count` = 1이라 모의 `Get-Command`가 없는 `-CommandType`을 있다고 봤다(→ `$PSBoundParameters`) · `pwsh -File` 자식의 드라이버 변수가 전역이라 「바뀐 전역」 바늘에 섞였다(→ `Hx` 접두) · 입력 값의 낱말 조각이 사건 글자와 겹친 거짓 양성(`vault-to` ↔ `.vault-token` — 무작위 꼴 값으로) · 검출기 양성 표본이 호스트를 잘라 냈다 · `kv put` 요소 수(`2>&1`은 요소가 아니라 리다이렉트).
 - 묶음별: ST 3 · CB 14 · ML 12 · PV 40 · R 18 · W 29 · WV 26 · SC 19 · ERR 3 — 모두 초록 · 돌기 전 · 뒤 블록 둘 · 하네스 sha256 같음.
+- **T099 보정(2026-12-16 · 빈 LIST 정보 줄 — 시험 먼저)**:
+  - 빨강: 하네스 모의의 빈 LIST를 실물 `-format=json` 꼴(stdout `{}` · exit 2 · stderr 0 — 손잡이 `listEmpty` = `json` 기본 · `stderr` 옛 모형 · `jsonErr`)로 바꾸고 `R-18` · `R-18b` · `R-18c` · `R-18d`를 넣은 뒤 고치기 전 블록 R로 `-Only 'ST-static-R,R-*'` = **사례 20/23**(실행 ID ca584e020309) — `R-01` · `R-18` · `R-18b`가 정보 줄 `판독 불가(exit=2 …)`(라이브 ① · ③과 같은 글자)로 빨강 · `R-18c` · `R-18d`는 고치기 전에도 초록(옛 갈래 · fail-closed 갈래).
+  - 초록: 블록 R에 빈 LIST 판정(`$listEmpty` — exit 2 · stderr 0 · stdout이 빈 JSON 객체) 한 갈래를 더한 뒤 같은 묶음 23/23(실행 ID 26ece5e9dbe9).
+  - **전체 1회**(실행 ID 36144fadf9f8 · `-Only` 없음): **사례 168/168 · 단언 6,560/6,560 · 267.8 s · exit 0** · SELF-home 전후 같음(항목 6) · SELF-canary 0(파일 667) · 묶음별 ST 3 · CB 14 · ML 12 · PV 40 · R 22 · W 29 · WV 26 · SC 19 · ERR 3 — 모두 초록(기존 164 사례 그대로 초록). 돌기 전 · 뒤 sha256 같음(R `2f098ebb` · W `96f8d1e4` · 하네스 `52c817ec`).
 
 ### 변이 시험(스크래치 사본에 한 줄씩 — 하네스가 실제로 잡는지)
 
@@ -201,6 +207,9 @@
   | `mR-clipcheck` | R | 클립보드 점검 STOP 끔 | `CB-R-hist1` |
   | `mR-args` | R | 남는 인자 가드 끔 | `PV-R-args` |
   | `mR-subinfo` | R | 하위 `iac` 정보 끔 | `R-11` |
+  | **`mR-list-empty`**(T099 보정) | R | 빈 LIST 판정(`$listEmpty`) 끔 | `R-18`(→ `판독 불가`) |
+
+- **T099 보정 뒤 변이 1회**(2026-12-16 · 실행 ID 3ecae021bcf7 · 위 전체 1회 36144fadf9f8과 같은 sha256): **변이 45 · KILLED 45 · SURVIVED 0 · INVALID 0** · 346.2 s · exit 0 · 변이 모드 전후 SELF-home 같음 · SELF-canary 0(파일 650) — 기존 44 + `mR-list-empty`.
 
 ## 7. 라이브에서만 확인되는 것(하네스가 증명하지 못한다)
 
@@ -216,10 +225,11 @@
 | pwsh 7.5 관문 · 모듈 로깅 실효 · 정책 — 운영자 창의 실제 판 · 값 | R · W | 관문은 문장 꼴(AST)만 고정 · 정책 · 설정은 모형 | 창이 7.5 미만 · 로깅 켜짐이면 `STOP pwsh-version` · `STOP module-logging` — 창을 고쳐 다시 |
 | `$script:args` 남는 인자 — `pwsh -File <블록> <인자>` | R · W | 하네스는 `& <블록> @인자`로 같은 꼴을 만든다(T076 실측 2026-11-20 · pwsh 7.6.10) | 판이 바뀌어 인자가 다른 자리로 가면 `args` 가드가 비어 보인다 — 실행 꼴이 인자 0이라 영향은 사고 때뿐 |
 | vault CLI 2.1.0이 실행마다 `TMP`에 `gosnowflake-cgo*` 디렉터리(DLL 하나)를 남긴다(T076 무렵 실측 — 비밀 아님) | R · W | 모의 vault는 파일을 만들지 않는다 | 창 D의 `%TEMP%`에 그 디렉터리가 생긴다 — 값과 무관(지워도 된다) |
-| 하위 경로 LIST 꼴 — `iac` · `alerting` 이름(자식이 있으면 `iac/`) | R 정보 줄 | 둘 다 받는다 · 그 밖 이름은 수만 | 판정과 무관 — 정보 줄만 다를 수 있다 |
+| 하위 경로 LIST 꼴 — `iac` · `alerting` 이름(자식이 있으면 `iac/`) · 빈 LIST의 `-format=json` 꼴(stdout `{}` · exit 2 · stderr 0 — T099 보정 2026-12-16: vault v2.1.0 `command/kv_list.go`로 확인 · 글자 `{}`는 `OutputData`를 읽지 않은 추론) | R 정보 줄 | 둘 다 받는다 · 그 밖 이름은 수만 · 빈 LIST = stdout을 JSON으로 읽어 빈 객체 · exit 2 · stderr 0이면 「없음」(공백 · 줄바꿈 차이는 덮는다) | 판정과 무관 — 정보 줄만 다를 수 있다 |
 | ESO 쪽 — G-PR1 ExternalSecret이 이 일곱 키를 읽어 `SecretSynced`가 되는지 · `eso-platform` 정책이 맨 경로를 읽고 하위는 deny하는지 | 블록 밖(G-PR1 머지 뒤 컨트롤러 관찰) | — | `SecretSyncedError`면 블록 R로 kv 상태부터 본다(런북 §4 T098 실패 표) |
 
 **라이브 결과(2026-12-16 시드 세션 — 끝 줄 · 시각은 런북 bootstrap.md §4 T098 「기록 칸」)**: ① `r1gc=absent` → ② `w1gc=PASS kv/platform/grafana-cloud v1 keys=7 readback=match` → ③ `r1gc=present(…, version=1)` — STOP · WAIT · FAIL 0.
 
 - 위 표에서 이 세션이 확인한 것: 실물 vault CLI 출력 꼴(CLI 2.1.0 · 서버 2.0.4 — `status` · `token lookup` · `kv metadata get` · `kv get` 판정과 되읽기) · `vault` 첫 해석 = `Application`(winget Links) · 실제 값 일곱이 꼴 정규식을 통과(token 글자 셋 가정 포함 — `STOP shape` 0) · `put` JSON stdin + `-cas=0` · put 한 요청 `VAULT_MAX_RETRIES=0` 아래 정상 완료(CAS 갈래 0) · 보안 입력 열 번(값 일곱 + root 셋) `input-empty` 0. 클립보드 동기화는 블록이 `unverified`로 진행했고, 사람 눈 확인은 같은 날 T096 회차 1의 사용자 확인(꺼짐)이다.
 - **어긋난 것 하나(정보 줄만 — 판정 · 쓰기와 무관)**: 하위 경로 LIST 정보 줄이 ①(경로 없음)과 ③(경로 v1 · 하위 없음) 모두 `판독 불가(exit=2 — 판정은 그대로)`였다. 블록은 exit 2를 stderr `No value found at …`일 때만 「없음」으로 읽는데, 이 갈래로 가지 않았다. **가설(미확인)**: `-format=json`이면 vault CLI의 빈 LIST가 stderr 문구 대신 stdout `{}` + exit 2로 끝난다(CLI `list` 계열 소스의 비-table 출력 갈래로 기억 — 소스로 확인 전). 모의는 이 꼴을 흉내 내지 않았다. T099 블록(이 경로의 하위 `iac` · `alerting`을 판정한다)을 만들 때 CLI 소스로 확인하고, 모의 · 판정을 시험 먼저 보정한다 — 이 블록의 정보 줄 보정은 같은 때(낮음).
+  - **가설 확인(소스 — T099 보정 2026-12-16)**: vault v2.1.0 `command/kv_list.go`(태그 v2.1.0)의 비-table 갈래는 `secret == nil || secret.Data == nil || !ok`일 때 `OutputData(c.UI, map[string]interface{}{})` 뒤 `return 2`이고 그 갈래에 stderr 출력이 없다(table 꼴만 `No value found at …` · `No entries found at …`를 stderr로 낸다) — ①(경로 없음) · ③(v1 · 하위 없음)의 `판독 불가(exit=2)`와 맞는다. 하네스 모의 · 블록 판정 · 사례를 시험 먼저 고쳤다(§6 「결과」 T099 보정 — 고치기 전 블록이 모의에서 같은 `판독 불가(exit=2 …)`를 냈다). **남은 것**: 출력 글자가 정확히 `{}`인지는 `OutputData`를 읽지 않은 추론이다(블록은 stdout을 JSON으로 읽어 「빈 객체」로 판정하므로 공백 · 줄바꿈 차이는 덮는다) — 라이브 재확인은 이 R의 다음 실행(T099 시드 전이면 `iac=없음 · alerting=없음 · 그 밖 0개` · 시드 뒤면 `iac=있음 · alerting=있음 · 그 밖 0개`)이다. T099 블록은 LIST를 쓰지 않는다(경로마다 metadata get — `../t099-blocks/README.md`).

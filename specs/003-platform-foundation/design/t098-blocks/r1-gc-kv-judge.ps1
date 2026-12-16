@@ -7,7 +7,7 @@
   # 판정: ① kv metadata get → 없음 = absent · 있음 = current_version · 그 판의 deletion_time · destroyed
   #   ② 현재 판이 살아 있으면 kv get → 키 이름만 남기고 값은 바로 버린다(해시도 만들지 않는다) — 키 셋 = 위 일곱이면 present · 다르면 STOP present-unexpected
   #   ③ 현재 판이 지워졌거나 파기됐거나 current_version 0 이면 STOP dead(version=n) — -cas=0 으로 쓸 수 없다(사람 판정 · 되살리거나 지우지 않는다)
-  #   ④ kv list kv/platform/grafana-cloud/ → 하위 iac · alerting(T099 몫 — eso-platform deny · 판정 밖)이 있는지 INFO 한 줄(이름은 그 둘만 · 그 밖은 수만)
+  #   ④ kv list kv/platform/grafana-cloud/ → 하위 iac · alerting(T099 몫 — eso-platform deny · 판정 밖)이 있는지 INFO 한 줄(이름은 그 둘만 · 그 밖은 수만 · 빈 LIST = {} · exit 2 = 없음 — T099 보정 2026-12-16)
   # 끝 줄(마지막 출력): r1gc=absent | r1gc=present(keys=<Ordinal 정렬 이름>, version=<n>) | r1gc=STOP <분류> | r1gc=WAIT <분류>
   # 다음: absent → 블록 W / present → 블록 W 로 값 대조(present 면 쓰기 0 — SKIP present-same = 비밀번호 관리자 값과 같다 · 이 블록은 값을 보지 않는다) → 다시 이 블록 → 컨트롤러가 G-PR1 판단 /
   #   STOP · WAIT → 멈추고 사람 판정(덮어쓰지 않는다 · vault kv get 으로 값을 화면에 내지 않는다)
@@ -258,6 +258,10 @@
     $lerr = @($lo | Where-Object { $_ -is [System.Management.Automation.ErrorRecord] })
     $lout = @($lo | Where-Object { $_ -isnot [System.Management.Automation.ErrorRecord] })
     $lo = $null
+    # 빈 LIST(T099 보정 2026-12-16 · vault v2.1.0 command/kv_list.go): -format=json 이면 하위가 없을 때 stdout 빈 객체 {} · exit 2 · stderr 0 — 「하위 없음」으로 읽는다(stderr 가 있으면 판독 불가 그대로)
+    $lj = & $parseJson $lout
+    $listEmpty = $rc -eq 2 -and $lerr.Count -eq 0 -and ($lj -is [System.Management.Automation.PSCustomObject]) -and @($lj.PSObject.Properties).Count -eq 0
+    $lj = $null
     $sub = "INFO $kvPath/ 아래(T099 몫 — eso-platform deny · 판정 밖 · LIST 이름만):"
     if ($rc -eq 0) {
       $kids = @(& $parseJson $lout | ForEach-Object { [string]$_ })
@@ -265,7 +269,7 @@
       $hasAl = @($kids | Where-Object { (& $eq $_ 'alerting') -or (& $eq $_ 'alerting/') }).Count -gt 0
       $other = @($kids | Where-Object { -not ((& $eq $_ 'iac') -or (& $eq $_ 'iac/') -or (& $eq $_ 'alerting') -or (& $eq $_ 'alerting/')) }).Count
       Write-Host "$sub iac=$(if ($hasIac) { '있음' } else { '없음' }) · alerting=$(if ($hasAl) { '있음' } else { '없음' }) · 그 밖 ${other}개" }
-    elseif (@($lerr | Where-Object { ([string]$_).StartsWith('No value found at ', [StringComparison]::Ordinal) }).Count -gt 0) { Write-Host "$sub iac=없음 · alerting=없음 · 그 밖 0개" }
+    elseif ($listEmpty -or @($lerr | Where-Object { ([string]$_).StartsWith('No value found at ', [StringComparison]::Ordinal) }).Count -gt 0) { Write-Host "$sub iac=없음 · alerting=없음 · 그 밖 0개" }
     else { Write-Host "$sub 판독 불가(exit=$rc — 판정은 그대로)" }
     $end = "r1gc=$result" }
   finally {

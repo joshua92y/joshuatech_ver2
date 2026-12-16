@@ -165,7 +165,13 @@ if ($Child) {
     if (HxNeedAuth) { $global:LASTEXITCODE = 2; return }
     if ($global:HxF['listErr']) { HxStderr @('Error listing kv/metadata/platform/grafana-cloud: Error making API request.', '', 'Code: 403. Errors:', '', '* permission denied'); $global:LASTEXITCODE = 2; return }
     $names = @($global:HxC['list'])
-    if ($names.Count -eq 0) { HxStderr @('No value found at kv/metadata/' + (HxKvRest $path).TrimEnd('/')); $global:LASTEXITCODE = 2; return }
+    # 빈 LIST(T099 보정 2026-12-16 · vault v2.1.0 command/kv_list.go): -format=json 이면 비-table 갈래가 빈 맵을 OutputData 로 낸 뒤 exit 2(stderr 0 — 출력 글자 {} 는
+    #   OutputData 를 읽지 않은 추론) · table 꼴이면 stderr 「No value found at …」 + exit 2. 기본 = 블록이 쓰는 -format=json 꼴(json) · 옛 모형 = stderr · jsonErr = {} 와 stderr 오류 줄이 함께
+    if ($names.Count -eq 0) {
+      $le = [string]$global:HxC['listEmpty']
+      if (HxSEq $le 'stderr') { HxStderr @('No value found at kv/metadata/' + (HxKvRest $path).TrimEnd('/')); $global:LASTEXITCODE = 2; return }
+      if (HxSEq $le 'jsonErr') { HxStderr @('Error listing kv/metadata/platform/grafana-cloud: Error making API request.', '', 'Code: 403. Errors:', '', '* permission denied') }
+      $global:LASTEXITCODE = 2; return '{}' }
     $global:LASTEXITCODE = 0
     HxJson ([string[]]@($names)) }
   function global:HxKvPut { param($rest, $stdin)
@@ -515,7 +521,7 @@ function New-Cfg { param([string]$Block)
     regThrow = @(); policy = @{}; modLog = @{}; modMissing = @(); coreLog = $false; coreNoSnap = $false; coreMissing = $false
     cfg = @{ system = '{"Microsoft.PowerShell:ExecutionPolicy":"RemoteSigned","WindowsPowerShellCompatibilityModuleDenyList":["PSScheduledJob"]}'; user = $null }
     vaultCmd = 'app'; cluster = $CLUSTER; clusterAbsent = $false; policies = @('default', 'root'); root = $ROOT
-    kv = @{}; list = @(); raceData = (Map $VALR); tamperToken = $TAMPER_TOK; extraSecrets = @()
+    kv = @{}; list = @(); listEmpty = 'json'; raceData = (Map $VALR); tamperToken = $TAMPER_TOK; extraSecrets = @()
     allow = @{ put = (SEq $Block 'W'); list = (SEq $Block 'R') }
     statusSeq = @(); F = @{ status = 'ok'; throw = ''; metaErr = $false; metaErrAfter = $null; metaGarbage = $false; getErr = $false; getShape = ''; listErr = $false; put = 'ok'; tamper = ''; clipFail = $false } } }
 function Seed-Kv { param([hashtable]$Cfg, $Data, [int]$Current = 1, [string]$Deletion = '', [bool]$Destroyed = $false)
@@ -1000,7 +1006,8 @@ $MUTS = @(
   @{ id = 'mR-venv'; b = 'R'; find = 'if ($bad.Count -gt 0) { Write-Host "STOP 이 창에 VAULT_*'; repl = 'if ($false) { Write-Host "STOP 이 창에 VAULT_*'; cases = 'PV-R-env' }
   @{ id = 'mR-clipcheck'; b = 'R'; find = 'if ($cs.Length -gt 0) {'; repl = 'if ($false) {'; cases = 'CB-R-hist1' }
   @{ id = 'mR-args'; b = 'R'; find = 'if ($nArg -gt 0) {'; repl = 'if ($false) {'; cases = 'PV-R-args' }
-  @{ id = 'mR-subinfo'; b = 'R'; find = "`$hasIac = @(`$kids | Where-Object { (& `$eq `$_ 'iac') -or (& `$eq `$_ 'iac/') }).Count -gt 0"; repl = '$hasIac = $false'; cases = 'R-11' } )
+  @{ id = 'mR-subinfo'; b = 'R'; find = "`$hasIac = @(`$kids | Where-Object { (& `$eq `$_ 'iac') -or (& `$eq `$_ 'iac/') }).Count -gt 0"; repl = '$hasIac = $false'; cases = 'R-11' }
+  @{ id = 'mR-list-empty'; b = 'R'; find = '$listEmpty = $rc -eq 2 -and'; repl = '$listEmpty = $false -and'; cases = 'R-18' } )
 if ($Mutate) {
   $mutRoot = Join-Path $WorkRoot "mut-$RunId"
   [void][IO.Directory]::CreateDirectory($mutRoot)
@@ -1164,6 +1171,12 @@ CaseR 'R-14' 'metadata 응답 해석 불가 → STOP read-error(metadata)' { $C[
 CaseR 'R-15' 'Vault 한 번 닿지 않음 → 5 s 뒤 다시 → absent' { $C['statusSeq'] = @('down') } 'r1gc=absent' -Post { Check 'status 2회' ((Ev-Count 'vault:status') -eq 2) }
 CaseR 'R-16' 'status 응답에 제어열(server 판) → 화면 제어 문자 0 · absent' { $C['F']['status'] = 'ctrl' } 'r1gc=absent'
 Run-Case -Id 'R-17' -Desc 'VAULT_ADDR=http://127.0.0.1:18200 이 미리 있다 → 진행 · 블록이 지우지 않는다(창의 것)' -Block 'R' -Inputs @($ROOT) -Env @{ VAULT_ADDR = 'http://127.0.0.1:18200' } -End 'r1gc=absent' -Judge -ClipFirst
+# 빈 LIST 정보 줄(T099 보정 2026-12-16 · 라이브 2026-12-16 ① · ③ 「판독 불가(exit=2)」 가설 — vault v2.1.0 kv_list.go: -format=json 이면 stdout {} · exit 2 · stderr 0)
+$rList1 = { Check '하위 정보 줄 1개 · 판독 불가 아님' (@(@($global:R['items']) | Where-Object { ([string]$_['s']).StartsWith('INFO kv/platform/grafana-cloud/ 아래', [StringComparison]::Ordinal) }).Count -eq 1) }
+CaseR 'R-18' 'LIST 빈 결과(-format=json — stdout {} · exit 2 · stderr 0) · 경로 absent → 정보 줄 iac=없음 · alerting=없음 · 그 밖 0개 · absent 그대로' { } 'r1gc=absent' @('iac=없음 · alerting=없음 · 그 밖 0개') @('판독 불가') -Post $rList1
+CaseR 'R-18b' 'present v1 · LIST 빈 결과(json — 하위 없음) → 정보 줄 없음 · present 그대로' { Seed-Kv $C (Map $VAL) 1 } $R_PRESENT1 @('iac=없음 · alerting=없음 · 그 밖 0개') @('판독 불가') -Post $rList1
+CaseR 'R-18c' 'LIST 빈 결과(옛 모형 — table 꼴 stderr No value found · exit 2) → 정보 줄 없음(그 갈래도 그대로)' { $C['listEmpty'] = 'stderr' } 'r1gc=absent' @('iac=없음 · alerting=없음 · 그 밖 0개') @('판독 불가')
+CaseR 'R-18d' 'LIST exit 2 · stdout {} 인데 stderr 오류 줄이 함께 → 판독 불가(빈 LIST 로 읽지 않는다 — fail-closed) · 판정 그대로' { $C['listEmpty'] = 'jsonErr' } 'r1gc=absent' @('판독 불가(exit=2') @('iac=없음')
 
 # ---------------------------------------------------------------- W(쓰기 — 값 일곱(꼴 · 서로 다름 — Vault 0) → 도달 · 신원 → root 토큰 → 판정 → seed → put -cas=0 → 되읽기)
 function CaseW { param([string]$Id, [string]$Desc, [scriptblock]$Setup, [string]$End, [string[]]$Want = @(), [string[]]$NotWant = @(), [scriptblock]$Post = $null, [string[]]$Inputs = $WIN, [int]$Left = 0, [string[]]$Words = @('seed'), [hashtable]$Env = @{})
