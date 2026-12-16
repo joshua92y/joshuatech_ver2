@@ -1442,6 +1442,7 @@ Certificate의 `spec.secretName`이 전이 전용 이름 `wildcard-joshuatech-de
 | `fga_0.9.0_windows_amd64.tar.gz` | [openfga/cli 릴리스 `v0.9.0`](https://github.com/openfga/cli/releases/tag/v0.9.0)에서 받아 `checksums.txt`의 해당 값과 대조한 뒤 압축을 푼다. Git Bash의 `tar`에 드라이브 문자가 있는 압축 파일 경로를 줄 때는 `--force-local`을 붙인다. | `730a6e3aa1999fbd1d58aa5a59bfa9332285c6c597231c6cd8963c4c45f9be2c` |
 | `fga.exe` | 위 압축에서 꺼낸 실행 파일을 블록 상수 `$fgaExeSha`와 대조한다. | `3b1afae6e16fe3cb4e1ea4f818adce0d63e44bdbe13bf315c02e74e64102349c` |
 | `jq-windows-amd64.exe` | [jqlang/jq 릴리스 `jq-1.8.1`](https://github.com/jqlang/jq/releases/tag/jq-1.8.1)(2025-07-01)에서 받아 `sha256sum.txt`의 해당 값과 대조한다. 1.7.x의 보안 문제가 1.8.0에서 수정됐으므로 1.7.x는 사용하지 않는다. | `23cb60a1354eed6bcc8d9b9735e8c7b388cd1fdcb75726b93bc299ef22dd9334` |
+| `cosign-windows-amd64.exe`(L2 서명 확인 · T082 보정 2026-12-16) | [sigstore/cosign 릴리스 `v3.1.6`](https://github.com/sigstore/cosign/releases/tag/v3.1.6)(게시 2026-11-25T22:06Z = KST 11-26 07:06 · 사용일 2026-12-18 기준 14일 숙성 충족)에서 받아 같은 릴리스의 `cosign_checksums.txt` 해당 행과 대조한다. 대조한 뒤 `& '<도구 디렉터리>\cosign-windows-amd64.exe' version`의 `GitVersion`이 `v3.1.6`인지 보고, 판과 이 SHA-256을 L2 기록에 남긴다. v3.1.5 이하는 2026-12-03 공개 보안 권고 4건(GHSA-2x42-5f92-cm4x · GHSA-vv3j-mww7-7h5p · GHSA-m887-h3mp-ww97 · GHSA-8984-84r5-8mvx)의 수정 전 판이므로 쓰지 않는다. | `0a5abb35f16b18266d6f3991cb69f8933c4449c1eafb475ae57bde554b273ddf` |
 
 Git Bash는 Git for Windows의 `usr/bin/bash.exe`를 사용한다. `bin/bash.exe`와 WSL bash는 제외한다. S0 · S1 · W′2를 실행할 때마다 새 창 D에서 아래 자리표시자를 실제 디렉터리의 정규화된 절대 경로로 바꿔 설정한다. 블록은 jq와 bash의 버전과 SHA-256을 기록한다.
 
@@ -1449,6 +1450,12 @@ Git Bash는 Git for Windows의 `usr/bin/bash.exe`를 사용한다. `bin/bash.exe
 $env:JT_FGA_BIN = '<도구 디렉터리>\fga.exe'
 $env:JT_JQ_BIN = '<도구 디렉터리>\jq-windows-amd64.exe'
 $env:JT_BASH = '<Git for Windows 설치 디렉터리>\usr\bin\bash.exe'
+```
+
+cosign(L2 — T082 보정 2026-12-16): PATH의 `cosign`이 아니라 해시를 대조한 그 파일을 절대 경로로 부른다(다른 cosign이 PATH에 생겨도 기록한 판 · SHA-256과 실제로 돈 실행 파일이 같게). 설계 C-16의 두 `cosign verify` 명령(gitops `platform/openfga/README.md` P4의 sh 줄 잇기 꼴)은 PowerShell에서 한 줄로, 실행 파일 자리만 `& $env:JT_COSIGN_BIN`으로 바꿔 친다. 첫 실행 때 sigstore 신뢰 루트를 `%USERPROFILE%\.sigstore\root`에 받아 캐시한다(env `TUF_ROOT`로 옮길 수 있다).
+
+```powershell
+$env:JT_COSIGN_BIN = '<도구 디렉터리>\cosign-windows-amd64.exe'
 ```
 
 #### 창 구성과 실행 순서
