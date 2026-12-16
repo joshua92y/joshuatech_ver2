@@ -6312,3 +6312,27 @@ cert-manager는 TXT 조회 **전에** `followCNAMEs`를 돌린다. 그래서 이
   - T097 `workers-usage.tests.ps1`: `0 passed, 0 failed, 2 skipped`(토큰 없음 — 운영자 주간 실행 · T101 첫 실행이 데이터셋 · 필드 이름 VD를 잰다).
   - T103 `cutover.tests.ps1`(에이전트 모드): `8 passed, 6 failed, 9 skipped`. FAIL 여섯 = 전환 전 상태 그대로(검사 결함 0): `v1-secrets` 20개 남음(이름만 — T012는 원본 자격 폐기였고 GitHub 항목은 남아 있다 → **T105에서 항목 삭제 필요**) · `dns-api` · `dns-mainapi` 아직 응답(T104) · `dns-preview` A 없음 · `http-preview` 해석 불가 · `http-apex` 404(apex = 아직 Pages — T094). PASS = 워크플로 4 수동 실행만 · OCID 2 = 기록값 · RUNNING · shape 2 OCPU/13 GB · `admin` · `traefik` · apex 프록시 · dns-origin 정적. SKIP 아홉 = 운영자 SSH · old-bv · Render/Fly 확인.
   - **tick T097 · T103**(2026-12-14 · 95/119): 시험 먼저 과제 — 검사 · 하네스 초록 + 라이브 빨강이 기대한 이유(산출물 · 과제 미완)뿐임을 확인. 인계: T101(`-Measure` 3표본 · workers-usage 운영자 첫 실행) · T104 · T105(시크릿 항목 20 삭제 — 사용자 재확인) · T107(운영자 `-Operator`).
+
+## T096 관측 검사(US7 · 시험 먼저 — 2026-12-15 ~ 12-16 · 빌드 = Claude infra-builder opus · 라이브 회차 1 = 사용자 동석)
+
+- 근거: T098 DJ-6(T096 시험 먼저 빌드는 G-PR2 머지 전) · 사용자 원칙 「빠르게 완성」 · 「프로덕션 기준 조사 → 권고대로 진행」. 정본 `.superpowers/t096/decisions-controller.md`(gitignore) · 브리프 `.superpowers/t096/research/brief.md` · 라이브 기록 `.superpowers/t096/live/2026-12-16-round1.md`(값 0).
+- **결정 DJ-T096-1–11**(전부 컨트롤러 — 사용자 몫 아님):
+  - 1 CNPG 경보 지표(VD-T098-l): 지금 안 바꾼다 — prom-11이 in-core · 플러그인 두 지표를 기록 → 회차 2(G-PR2 뒤 · T099 apply 전)에 in-core가 낡았으면 T099 `alert-rules.json`의 `CnpgBackupStale` · MetricsAbsent 입력을 플러그인 지표로(plan 표 불변 — VD 결과 줄 + converge 보정).
+  - 2 PVC 감시 공백(local-path PV = 노드 루트 FS): 받아들임 — NodeDiskLow가 대신 · `obs pvc-1` 기록만.
+  - 3 범위 보강 전부(absent() 입력 6 · node_uname 조인 · rules-3 13 Normal · 백업 신선도 · `runbook_url` 절대 URL(T099 사용자 결정 12-11) · Tempo 24 h) — 문면 밖 단언은 quickstart US7 「T096 보정 2026-12-15」(tasks.md 불변).
+  - 4 사용량 지표 이름 = 라이브 VD(회차 2 — 수집 뒤) · r3에서 usage-1 지표 `grafanacloud_instance_active_series` 이름 확정을 범위에 더함.
+  - 5 빌드 = infra-builder · 시험 먼저 · 라이브 0 · 자격 0 · 커밋은 컨트롤러.
+  - 6 mute-1 「전체 정확히 1」(정책 트리 전체를 tofu가 소유 — 여분은 드리프트) · 7 규칙 API `groupNextToken` 비어 있지 않으면 `[env]` · 8 AGENTS.md 명령 행 넣지 않음(형제 검사와 같게).
+  - 9 재리뷰 Low 넷 반영(isPaused 없음 · null · 불리언 아님 = `[env]` · Loki values 배열 아님 = `[env]` · usage-2 빈 결과 = 소유 T098 `[gate]` · quickstart CPU p95 = T095).
+  - 10(라이브 회차 1) usage-1 빈 결과 = 소유 T098 `[gate]`(usage-2와 같은 꼴) · obs usage-names에 `grafanacloud_instance_` 이름 · 그 줄만 상한 4000자.
+  - 11 **relay 조건 없는 정지 감지(하트비트 지표 — T069 인계 :1700 · :2062)**: 이번에 넣지 않는다 — 위험 기록. 근거: 계약 「지표 3종 고정」과 승인 문면(알림 규칙 13개 · plan §Observability 표 = 식의 정본)을 바꾸는 일이라 T096(검사) 범위 밖이고, django-common · 템플릿 · identity-admin 발행 · T099 규칙까지 함께 바뀐다(사용자 원칙 「위험 기록 → 완료 뒤 업데이트」). 남는 공백 = 빈 outbox에서 relay 루프가 멈추면 그 뒤 쌓인 행의 나이가 지표에 오르지 않는다(liveness TCP 9464는 데몬 스레드라 루프 정지를 못 봄 — `packages/django-common/src/django_common/outbox/metrics.py` 머리). 덮는 것 = MetricsAbsent(프로세스 · 지표 소멸) · OutboxOldestPending(대기 행이 있을 때 멈춤 — 나이가 스크레이프 때 자란다). 후보(T116 · SP-2) = 마지막 refresh 뒤 경과를 스크레이프 때 계산하는 게이지 + 규칙.
+- **커밋**: `54b54f9`(시험 먼저 — 검사 · 하네스 · run-all 슬롯 · quickstart 보정) · `d789dd5`(고침 r3 — 라이브 회차 1) · 이 tick 커밋.
+- **리뷰 · 고침**: 리뷰 1 「고친 뒤 커밋」(멈춘 규칙 H1 · 보정 문단 범위 H2 · 하네스 맹점 B1–B7 · 데이터 소스 찾기 M2) → r1 → 리뷰 2 「커밋 가능」(Low 넷) → r2 → 라이브 회차 1 → r3(빌더 · 리뷰 둘 approve-with-nits — medium = 넓힌 이름 줄 Clip 600 잘림 → 고침 한 판 · 재리뷰 approve · 컨트롤러 low 반영: 머리 빨강 서명 문장 · O19-4 stderr 빈 값 · 결정 목록). 하네스 356 → 441 → 478 → **546 passed, 0 failed**(케이스 48 + SELF-home · 컨트롤러 실행 422 s). 매 판 시험 먼저 빨강 · 변이 잡힘 · 홈 목록 동일.
+- **라이브 회차 1**(2026-12-16 · 사용자 창 · 터널 · Vault 불필요):
+  - VD-7(뒷부분) = **옵션 A**: Viewer 서비스 계정은 스택 Cloud members(1 — 사람 1)에도 청구 Current usage Visualization(0/3)에도 없다 · 토큰 Last used = Never(발급 뒤 첫 사용).
+  - 첫 실행 19/20 기대대로 · **usage-1만 그냥 FAIL**(수집이 없으면 사용량 데이터 소스가 `grafanacloud_instance_active_series`를 0이 아니라 아예 내지 않는다) → DJ-T096-10 고침(`d789dd5`) → 재실행 **20/20 `[gate]`**(prom-1…11 · logs-1 · traces-1 · usage-1 · usage-2 = T098 · rules-1…3 · mute-1 = T099 · sentry-1 = T100) · 끝 줄 `0 passed, 20 failed, 0 skipped` · `[env]` 0 · 토큰 꼴 출력 0.
+  - 배포 전에 잰 VD: 데이터 소스 uid · 알림 네임스페이스 해석 성공 · 빈 규칙 응답에 페이지 토큰 없음 · timeintervals 빈 목록 = `items: []` · Tempo · Loki 응답 모양 정상 · Sentry 기본 `https://sentry.io/` + org · project slug 유효 · obs pvc-1 = 0 · usage-names(수집 전) = `grafanacloud_instance_alertmanager_*` 여덟 + `grafanacloud_traces_instance_queries_per_second`(active_series 없음 — 원인과 맞음).
+- **tick T096**(2026-12-16 · 96/119): VD-7 한 줄을 체크박스 줄에 붙였다(tasks.md). report.md 후보 = 같은 줄 · 라이브 빨강 · DJ-T096-2 · 11 위험.
+- **인계**: 회차 2(G-PR2 머지 뒤 · T099 apply 전 · 사용자 동석 — prom-* · logs-1 PASS 기대 · prom-11 두 지표로 DJ-T096-1 판정 · obs pvc-1 · usage 지표 이름(줄이 '...'로 끝나면 Explore에서 같은 질의)) · 회차 3(T099 apply 뒤 — rules-3 state · health · isPaused 글자 · 실제 그룹의 `groupNextToken` · mute-1) · sentry-1 = T100 뒤 · traces-1 = G-PR3/4 뒤 · `infra/grafana/README.md` 「라이브 실측(T096 인계)」 1–3 = prom-10 자동 · 4(대시보드 stat 패널 둘) = T099 첫 apply 뒤 / T102 · T102 tester가 초록을 본다 · VD-7 보강(비차단) = 다음 날 청구 Visualization ≤ 1 재확인.
+- **위험 표 후보**: relay 빈 outbox 루프 정지 미감지(DJ-T096-11) · local-path PVC 사용량 감시 공백(DJ-T096-2) · obs usage-names 4000자(이름 약 78개 넘으면 잘림 — '...'로 보임).
+- **학습 로그**: `content/tmp/003-t096/2026-12-15.md` · `2026-12-16.md`.
