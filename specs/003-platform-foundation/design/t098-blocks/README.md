@@ -218,3 +218,8 @@
 | vault CLI 2.1.0이 실행마다 `TMP`에 `gosnowflake-cgo*` 디렉터리(DLL 하나)를 남긴다(T076 무렵 실측 — 비밀 아님) | R · W | 모의 vault는 파일을 만들지 않는다 | 창 D의 `%TEMP%`에 그 디렉터리가 생긴다 — 값과 무관(지워도 된다) |
 | 하위 경로 LIST 꼴 — `iac` · `alerting` 이름(자식이 있으면 `iac/`) | R 정보 줄 | 둘 다 받는다 · 그 밖 이름은 수만 | 판정과 무관 — 정보 줄만 다를 수 있다 |
 | ESO 쪽 — G-PR1 ExternalSecret이 이 일곱 키를 읽어 `SecretSynced`가 되는지 · `eso-platform` 정책이 맨 경로를 읽고 하위는 deny하는지 | 블록 밖(G-PR1 머지 뒤 컨트롤러 관찰) | — | `SecretSyncedError`면 블록 R로 kv 상태부터 본다(런북 §4 T098 실패 표) |
+
+**라이브 결과(2026-12-16 시드 세션 — 끝 줄 · 시각은 런북 bootstrap.md §4 T098 「기록 칸」)**: ① `r1gc=absent` → ② `w1gc=PASS kv/platform/grafana-cloud v1 keys=7 readback=match` → ③ `r1gc=present(…, version=1)` — STOP · WAIT · FAIL 0.
+
+- 위 표에서 이 세션이 확인한 것: 실물 vault CLI 출력 꼴(CLI 2.1.0 · 서버 2.0.4 — `status` · `token lookup` · `kv metadata get` · `kv get` 판정과 되읽기) · `vault` 첫 해석 = `Application`(winget Links) · 실제 값 일곱이 꼴 정규식을 통과(token 글자 셋 가정 포함 — `STOP shape` 0) · `put` JSON stdin + `-cas=0` · put 한 요청 `VAULT_MAX_RETRIES=0` 아래 정상 완료(CAS 갈래 0) · 보안 입력 열 번(값 일곱 + root 셋) `input-empty` 0. 클립보드 동기화는 블록이 `unverified`로 진행했고, 사람 눈 확인은 같은 날 T096 회차 1의 사용자 확인(꺼짐)이다.
+- **어긋난 것 하나(정보 줄만 — 판정 · 쓰기와 무관)**: 하위 경로 LIST 정보 줄이 ①(경로 없음)과 ③(경로 v1 · 하위 없음) 모두 `판독 불가(exit=2 — 판정은 그대로)`였다. 블록은 exit 2를 stderr `No value found at …`일 때만 「없음」으로 읽는데, 이 갈래로 가지 않았다. **가설(미확인)**: `-format=json`이면 vault CLI의 빈 LIST가 stderr 문구 대신 stdout `{}` + exit 2로 끝난다(CLI `list` 계열 소스의 비-table 출력 갈래로 기억 — 소스로 확인 전). 모의는 이 꼴을 흉내 내지 않았다. T099 블록(이 경로의 하위 `iac` · `alerting`을 판정한다)을 만들 때 CLI 소스로 확인하고, 모의 · 판정을 시험 먼저 보정한다 — 이 블록의 정보 줄 보정은 같은 때(낮음).

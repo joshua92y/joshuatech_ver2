@@ -2519,11 +2519,12 @@ V(`v1-fga-observe.ps1`)는 컨트롤러가 agent-view kubeconfig로 실행한다
 
   | 항목 | 값 |
   |---|---|
-  | 사전 — 창 D 체크리스트 · 창 C 수립 시각 · `VAULT_*` 없음 · 클립보드 동기화 꺼짐(사람 눈) | |
-  | ① R — `INFO vault CLI` 줄(종류 · 경로) · `OK   Vault 도달 …` 줄 · 하위 정보 줄 · 끝 줄 · 시각 | |
-  | ② W — `OK   값 7 …` 줄 · `PLAN …` 줄(absent일 때) · 끝 줄(`w1gc=…` — PASS 또는 SKIP present-same) · 시각 | |
-  | ③ R — 끝 줄(`r1gc=present(…, version=<n>)` — ②와 같은 n) · 시각 · 컨트롤러가 「머지 조건」 판단에 쓴 끝 줄 둘(② · ③)과 시각 | |
-  | 실패 갈래를 썼다면(끝 줄 · 무엇 · 왜 · 사용자 확인 시각) | |
+  | 사전 — 창 D 체크리스트 · 창 C 수립 시각 · `VAULT_*` 없음 · 클립보드 동기화 꺼짐(사람 눈) | 2026-12-16 · 창 D = 블록마다 새 창 · 사용자가 체크리스트 기대값을 본 뒤 진행(붙여 준 출력: ① · ③ 해시 줄 = 커밋 `ed95d0c` 판 · ②는 실행 줄부터 — 컨트롤러 사후 확인: 디스크 blob = HEAD blob · 실행 전 수정 시각 · 작업 트리 깨끗) · 창 C 수립 **19:41 KST(10:41Z)**(Forwarding 두 줄 `127.0.0.1:18200` · `[::1]:18200`) · `VAULT_*` 없음 · 클립보드: 블록 `INFO clipboard-history=off` · `INFO clipboard-sync=unverified(…)` → 사람 눈 = 같은 날 T096 회차 1의 사용자 확인(기기 간 동기화 꺼짐) |
+  | ① R — `INFO vault CLI` 줄(종류 · 경로) · `OK   Vault 도달 …` 줄 · 하위 정보 줄 · 끝 줄 · 시각 | **19:57 KST(10:57Z)** · `INFO vault CLI: Vault v2.1.0 (cb6a54f…), built 2026-08-31 · Application ~\AppData\Local\Microsoft\WinGet\Links\vault.exe` · `OK   Vault 도달 · 초기화됨 · unsealed · cluster_name = vault-cluster-d3b29227(seal type=ocikms · server 2.0.4)` · `OK   토큰 정책에 root 포함` · `JUDGE kv/platform/grafana-cloud — absent(경로 없음)` · 하위 정보 줄 `판독 불가(exit=2 — 판정은 그대로)`(정보 줄만 — 블록 README §7 「라이브 결과」) · 끝 줄 `r1gc=absent` |
+  | ② W — `OK   값 7 …` 줄 · `PLAN …` 줄(absent일 때) · 끝 줄(`w1gc=…` — PASS 또는 SKIP present-same) · 시각 | **20:10 KST(11:10Z)** · 칸마다 `OK   <키> — 꼴 확인(값 미출력)` 일곱 → `OK   값 7 — 꼴 · 서로 다름 확인(값 미출력 · 여기까지 Vault 호출 0)` · ①과 같은 vault CLI · 신원 · root 줄 · `PLAN kv/platform/grafana-cloud — absent → 생성 예정(-cas=0 · JSON stdin · 키 일곱 …)` → `seed` → `OK   kv/platform/grafana-cloud v1 — 키 일곱 정확 · 값마다 SHA-256 일치(값 · 해시 미출력)` · 끝 줄 `w1gc=PASS kv/platform/grafana-cloud v1 keys=7 readback=match` |
+  | ③ R — 끝 줄(`r1gc=present(…, version=<n>)` — ②와 같은 n) · 시각 · 컨트롤러가 「머지 조건」 판단에 쓴 끝 줄 둘(② · ③)과 시각 | **20:14 KST(11:14Z)** · `JUDGE kv/platform/grafana-cloud — live v1 · 키 일곱 정확(값 · 해시 미출력)` · 하위 정보 줄 ①과 같음 · 끝 줄 `r1gc=present(keys=logs_url,logs_username,metrics_url,metrics_username,token,traces_url,traces_username, version=1)` · **「머지 조건」 충족**(컨트롤러 판단 20:14 KST): ② `w1gc=PASS kv/platform/grafana-cloud v1 keys=7 readback=match`(20:10) + ③ `version=1`(20:14) — 같은 판 v1 · 쓰기 뒤 STOP 0 |
+  | 실패 갈래를 썼다면(끝 줄 · 무엇 · 왜 · 사용자 확인 시각) | 없음(STOP · WAIT · FAIL 0 — ① absent → ② PASS → ③ present v1) |
+  | 세션 끝 정리(컨트롤러 추가 행 — 2026-12-16) | **20:16 KST(11:16Z)** · 창 D · C(port-forward) · A(터널)를 닫은 뒤 판정(읽기만): `.vault-token` False · `VAULT_*` 없음 · `cloudflared` · `kubectl` 프로세스 0 · 캐시 토큰 파일 5 → 지우기(따로 친 블록): 클립보드 비움 · `*-token*` 삭제 → 0 |
 
 ## §5 v1 삭제 기록
 
