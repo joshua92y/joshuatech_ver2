@@ -114,6 +114,46 @@ SP-1 툴체인 진입점: pnpm(`pnpm install`, `pnpm -r test`), uv(`uv sync`), O
 **Root Cause:** Bash 도구의 따옴표 처리 계층이 백슬래시를 재해석하고 긴 멀티바이트 heredoc을 안정적으로 왕복시키지 못한다(002-smoke 중 Windows / Git Bash에서 관찰).
 **Prevention Rule:** 한국어 문서와 정규식·백슬래시 경로가 든 파일은 Write/Edit 도구로 쓴다; Bash는 명령 실행에만 쓴다. 정규식 편집은 diff를 눈으로 보지 말고 하네스를 돌려 검증한다.
 
+### ⚠️ Test harnesses reach the real operator home and environment
+**Issue:** 하네스 실행이 운영자의 실제 홈이나 환경에 세 번 닿았다: 실제 환경으로 돌린 리뷰 탐침이 pytest `-vv` 실패 출력에 세션 토큰을 남겼고(T072), 변이 실행이 실제 `~/.cloudflared` Access 토큰 캐시를 지웠을 가능성이 크며(T103, 2026-12-11), 하네스가 자식 환경 변수 전체를 `name=value`로 결과 파일 수백 개에 썼다(T098, 2026-12-16).
+**Root Cause:** 자식 프로세스는 부모의 홈 변수와 환경 전체를 물려받는다; 시험 대상 코드의 가드를 지운 변이는 실제 홈 아래 기본 경로로 떨어지고, 진단 출력은 환경에 든 것을 그대로 되풀이한다.
+**Prevention Rule:** 저장소 스크립트나 그 변이를 돌리는 하네스는 자식의 `HOME`, `USERPROFILE`, `APPDATA`, `LOCALAPPDATA`, `OneDrive*`를 픽스처 디렉터리로 돌리고, 자식 환경을 허용 목록으로 만들며, 값 대조는 자식 안에서 하고 환경 값을 결과 파일에 쓰지 않는다; 그리고 실제 홈 목록(이름·시각)이 전후로 같은지, 부모에만 심은 표지 값이 작업 폴더 어디에도 없는지를 자기검사한다.
+
+### ⚠️ PowerShell splits unquoted `-flag=value.ext` native arguments
+**Issue:** `tofu plan -out=t099.tfplan`이 tofu에 `-out=t099`와 `.tfplan` 두 인자로 전달됐다(T099 실측; 같은 `-out=` 분리는 T044에서 이미 기록됐다).
+**Root Cause:** PowerShell은 하나의 `-`로 시작하는 따옴표 없는 네이티브 명령 인자를 첫 `.`에서 끊고 나머지를 따로 넘긴다(`-chdir=../infra`는 `-chdir=` + `../infra`가 된다); `.`이 없는 인자, `--name=x.y`, `-name:x.y`는 통째로 전달된다.
+**Prevention Rule:** 스크립트와 운영자 블록에서 값을 싣는 대시 접두 네이티브 인자는 전부 따옴표로 감싼다(`"-out=t099.tfplan"`, `"-chdir=$dir"`); 확실하지 않으면 먼저 `cmd /c echo`로 실제 인자 목록을 탐침한다.
+
+### ⚠️ `ConvertFrom-Json` turns ISO timestamps into `DateTime`
+**Issue:** JSON 시각이 PowerShell을 거친 뒤 인증서 만료 단언이 9시간 어긋났고(T049) 라이브 기록 시각도 그럴 뻔했다(T098); 시드 되읽기 블록은 날짜꼴 비밀 값이 변환되지 않은 채 비교되도록 `-DateKind String`이 필요하다(T045).
+**Root Cause:** `ConvertFrom-Json`은 기본으로 ISO-8601 문자열을 `DateTime`(Kind `Utc`)으로 파싱한다; 그 텍스트 형태는 `Z`를 잃고(`12/16/2026 00:00:00`), 그것을 다시 파싱하면 Kind `Unspecified`가 되어 로컬 시각(+09:00)으로 읽힌다.
+**Prevention Rule:** 값을 비교하거나 다시 내보내는 곳에서는 `ConvertFrom-Json -DateKind String`(pwsh ≥ 7.5)으로 파싱하고, 시각은 원문 문자열로 두었다가 `[DateTimeOffset]::Parse($s, [Globalization.CultureInfo]::InvariantCulture)`로 명시적으로 변환한다.
+
+### ⚠️ OpenTofu plans mask sensitive nested blocks, but saved plan files are unencrypted
+**Issue:** T099 Grafana plan에서 email·Discord contact point 블록은 주소나 URL 없이 `At least one attribute in this block is (or was) sensitive`만 보여, 그 줄을 요구한 검토 단계는 충족될 수 없었다; 한편 그 스택의 저장된 plan 파일에는 data 소스가 읽는 Discord webhook URL이 암호화 없이 들어간다.
+**Root Cause:** provider가 그 설정을 sensitive 속성을 품은 set 중첩 블록으로 모델링하고, OpenTofu는 읽기용 plan에서 그런 블록을 통째로 가린다; 저장된 plan 파일은 data 소스가 읽은 값까지 담은 갱신된 상태 사본도 함께 싣고, 이 저장소의 어느 스택도 OpenTofu 상태·plan 암호화를 설정하지 않는다.
+**Prevention Rule:** 가려진 블록은 가림 줄 자체와 입력값에 대한 별도의 비밀 아닌 확인으로 검토하고, plan이 보여 줄 수 없는 줄을 요구하지 않는다. 저장된 plan 파일은 모두 민감 자료로 다룬다: 그 `tofu show -json` 출력은 기계 판정을 위해 메모리에서만 읽고(break-glass J, `tests/infra/tofu.tests.ps1`) 화면에 찍거나 파일·로그·보고서에 쓰지 않으며, data 소스로 비밀을 읽는 plan(`infra/grafana`)은 메모리에서도 들여다보지 않는다; 파일은 모든 갈래(성공·plan 오류·apply 오류·중단)에서 지운다.
+
+### ⚠️ OCI's S3-compatible API is documented to reject default AWS SDK checksums
+**Issue:** Oracle의 백엔드 안내서와 barman-cloud 플러그인 문서가 OCI Object Storage S3 호환 엔드포인트에 체크섬 해제 설정을 요구하므로, 모든 `backend "s3"`와 CNPG barman 사이드카가 그 설정을 달고 있다; OpenTofu 상태는 잠금 없이 돌고, 실제로 돌려 본 것은 그 설정 경로뿐이다(T007 `init -migrate-state`, T053 첫 베이스 백업) — 기본값은 한 번도 재지 않았다.
+**Root Cause:** 최신 AWS SDK는 기본으로 CRC 체크섬을 붙인다(barman과 AWS CLI 아래의 boto3/botocore ≥ 1.36; upstream 보고는 Terraform 1.11.2+에서 env 해제가 필요했다고 하지만 OpenTofu 1.12에서의 필요 여부는 재지 않았다). 그리고 `use_lockfile`은 조건부 쓰기(`If-None-Match`)가 필요한데, 호환 API는 그 지원을 문서화하지 않았다(oracle/terraform-provider-oci#2323, 여기서도 재지 않음).
+**Prevention Rule:** 셸이나 컨테이너 env에 `AWS_REQUEST_CHECKSUM_CALCULATION=when_required`를 두고(barman이나 AWS CLI가 도는 곳에는 `AWS_RESPONSE_CHECKSUM_VALIDATION=when_required`도), 모든 `backend "s3"`에 `skip_s3_checksum = true`와 `use_lockfile = false`를 유지하며, 한 상태에 plan이나 apply를 동시에 둘 돌리지 않는다; 해제 설정을 빼거나 `use_lockfile`을 켜는 것은 운영자가 스크래치 키로 실측한 뒤에만 한다(env 없이 쓰기 한 번; `aws s3api put-object --if-none-match '*'` 두 번).
+
+### ⚠️ Helm chart values are version-bound, and open schemas swallow typos
+**Issue:** 승인된 T038 문면은 Traefik 액세스 로그 하위 키를 upstream 41.x 철자(`defaultMode`, `statusCodes: [...]`)로 적었지만, K3s 번들은 chart 40.1.x이고 이 판은 그 키를 소문자로 쓴다(`logs.access.filters.statuscodes: "400-599"`); 그 닫힌 `filters` 블록은 camelCase를 거부하는 반면, 열린 스키마(vault-helm, External Secrets, Reloader; Authentik은 스키마 없음) 아래의 오타 키는 exit 0으로 렌더되고 조용히 무시된다.
+**Root Cause:** values 키는 실제로 배포되는 chart 버전에 속하고, `values.schema.json`은 `additionalProperties: false`를 둔 곳에서만 오타를 잡으며, K3s 번들 chart에서는 `HelmChart` `spec.set` 값이 `HelmChartConfig` `valuesContent`보다 우선한다.
+**Prevention Rule:** 키 이름은 최신 문서가 아니라 핀한 chart 자신의 `values.yaml`/`values.schema.json`에서 가져오고, chart 기본값도 명시하며, 렌더된 매니페스트(번들 chart는 라이브 Deployment args)를 정적 검사로 단언한다 — 렌더 성공은 아무것도 증명하지 않는다.
+
+### ⚠️ Origin mTLS (Cloudflare AOP) refuses every connection that bypasses Cloudflare
+**Issue:** T043이 Traefik 기본 `TLSOption`을 `RequireAndVerifyClientCert`로 바꾼 뒤로 Cloudflare 엣지에서 오지 않은 TLS 연결은 전부 핸드셰이크에서 거절된다: T043 이전 기준으로 `200`을 기대하던 노드 내부 `curl` 프로브는 이제 설계대로 실패하고, 공개 호스트명으로 오리진에 직접 닿는 클러스터 내부 호출자나 업타임 체크도 마찬가지다.
+**Root Cause:** origin-pull 클라이언트 인증서를 제시하는 것은 Cloudflare 엣지뿐이고, 기본 `TLSOption`은 모든 websecure 라우터에 걸린다; CA Secret이 없거나 이름이 틀리면 Traefik이 그 옵션을 만들지 못해(`CAFiles is required`) 모든 websecure 라우터가 깨지는데도 파드는 Ready(liveness는 평문 포트 `/ping`)이고 helm Job은 성공한다.
+**Prevention Rule:** 클러스터 내부 호출은 공개 호스트명이 아니라 Service DNS(`<service>.<namespace>.svc`)를 쓴다; 클러스터 내부 호출의 예외는 Cloudflare를 거치는 Argo CD와 Vault의 `auth.` OIDC discovery 호출뿐이다(FR-046). `clientAuth`는 CA Secret → `VerifyClientCertIfGiven`(액세스 로그의 `TLSClientSubject` 확인) → `RequireAndVerifyClientCert` 순서로만 바꾸고, 443 상태는 파드 Ready가 아니라 엣지 응답으로 판정한다.
+
+### ⚠️ OpenNext on Workers: page GETs are Worker calls, and the build is Linux-only
+**Issue:** 모든 페이지 GET과 모든 기본 `next/link` 프리페치(링크당 2건 — 링크 4개짜리 페이지가 가드의 30초 10건 중 9건에 닿았다)가 과금되는 Worker 호출이고, 로컬 Windows `opennextjs-cloudflare build`는 "Bundling the OpenNext server" 단계에서 `Access is denied`로 실패했다.
+**Root Cause:** OpenNext는 프리렌더 페이지를 정적 자산이 아니라 Worker에서 서빙하고, `assets.run_worker_first`에 넣은 경로는 무료 자산 경로를 건너뛰며, OpenNext는 Windows 빌드를 보장하지 않는다(ADR 0004, ADR 0011).
+**Prevention Rule:** `run_worker_first`에는 `/api/*`만 넣고, `next/link`는 `prefetch={false}`를 유지하며(프리페치를 켜는 것은 사용자 결정), 아이콘은 `public/`에서 서빙한다; Worker 빌드와 측정은 Linux 컨테이너나 CI에서만 한다 — Windows 결과는 권위가 없다.
+
 <!-- SPECKIT START -->
 For additional context about technologies to be used, project structure,
 shell commands, and other important information, read the current plan
