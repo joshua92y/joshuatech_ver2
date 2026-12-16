@@ -18,6 +18,13 @@
 #   - README 운영자 선행 조건: deny apply · 정책 되읽기가 값 쓰기보다 먼저(readme-pre-1) · 첫 apply 전 판정 = 슬러그 집합(runbook_url
 #     13개마다 origin/main 판 incident-response.md에 `#### <slug>` 정확히 하나) · 읽기 전용 블록 · apply 블록과 분리(readme-pre-2) ·
 #     NodeMemoryHigh 노드 조인 라이브 실측 항목(readme-live-1 — 조인이 비면 경보가 조용히 OK)
+#   - README 운영자 절차(readme-op-1..8 · T099 보정 2026-12-16): 창 시작 체크리스트 = docs/runbooks/vault-unseal.md §0 제목으로 가리킴(옛
+#     infra/vault/backend.tf 머리 절차 0 아님 — 1) · root 토큰 줄 = §0 절대 규칙 1 꼴(.TrimEnd + 다음 줄 클립보드 비우기 — 2) · -flag=value는
+#     따옴표(절대 규칙 3 — 3) · plan 블록과 apply 블록 분리 + 정지점(요약 넷 = 개수 줄 · 주소 줄 · contact point 가림 줄 · 2)의
+#     alert_email 줄 → 「plan 확인됨」 → Read-Host apply 정지점 · 기대 개수 · 주소 = .tf 자원 인스턴스 — 4) · 토큰 전 Vault 신원 확인(§0
+#     「도달 경로」 seal-status 명령 글자 그대로 + cluster_name — 5) · plan 파일(webhook 평문) 모든 갈래 삭제 + 창 종료 Test-Path · tofu
+#     show 0(6) · apply 뒤 확인 plan = No changes.(7) · 첫 apply 전 알림 정책 UI 사전 확인(VD 표지 — 8). vault-unseal.md는 읽기만 한다(§0
+#     제목 · 명령 글자 대조 — 정본과 어긋나면 FAIL).
 #   - tofu validate(validate-1 · 2 · 3): 사본 init · validate가 통과하고 경고는 알려진 사용 중단 2종뿐, 속성 이름 오타 변이는 invalid
 #   - 규칙마다 plan §Observability & Rollback 표의 그 행(조건 칸 원문)을 고정하고, 그 칸의 백틱 조각이 식 안에 글자 그대로 있는지,
 #     칸의 지속시간(없으면 0s)이 `for`와 같은지 본다 — 표가 바뀌면 이 시험이 먼저 빨개진다(정본은 표 한 곳).
@@ -28,14 +35,16 @@
 #   - 리터럴 비밀 0(토큰 접두 · Discord webhook URL · 개인키 · tfvars/tfstate 파일)
 #   - 회귀 사례(reg-*): 메모리 안에서 원문을 한 군데 바꿔 해당 사례가 실제로 FAIL하는지 확인한다(검사가 공허하지 않다는 증거).
 #
-# 매개변수(자가 검증용 · 생략 시 저장소 경로): -StackDir · -PlanPath · -GitignorePath · -VaultPoliciesPath · -IncidentDocPath · -RunbooksTestPath
+# 매개변수(자가 검증용 · 생략 시 저장소 경로): -StackDir · -PlanPath · -GitignorePath · -VaultPoliciesPath · -IncidentDocPath · -RunbooksTestPath ·
+#   -VaultUnsealPath
 param(
     [string]$StackDir,
     [string]$PlanPath,
     [string]$GitignorePath,
     [string]$VaultPoliciesPath,
     [string]$IncidentDocPath,
-    [string]$RunbooksTestPath
+    [string]$RunbooksTestPath,
+    [string]$VaultUnsealPath
 )
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
@@ -51,6 +60,7 @@ $GitignorePath = Resolve-InputPath $GitignorePath (Join-Path $repo '.gitignore')
 $VaultPoliciesPath = Resolve-InputPath $VaultPoliciesPath (Join-Path $repo 'infra/vault/policies.tf')
 $IncidentDocPath = Resolve-InputPath $IncidentDocPath (Join-Path $repo 'docs/runbooks/incident-response.md')
 $RunbooksTestPath = Resolve-InputPath $RunbooksTestPath (Join-Path $repo 'tests/scripts/runbooks.tests.ps1')
+$VaultUnsealPath = Resolve-InputPath $VaultUnsealPath (Join-Path $repo 'docs/runbooks/vault-unseal.md')
 
 # ---- 기대값(계약) -------------------------------------------------------------------------------------------------
 
@@ -95,6 +105,37 @@ $ReadmeJudgeLines = [string[]]@(
 $ReadmeJudgeForbidden = [string[]]@(
     'tofu', 'VAULT_', 'Select-String', 'Remove-Item', 'Set-Content', 'Out-File', 'Add-Content', 'New-Item', 'Invoke-WebRequest',
     'git push', 'git pull', 'git commit', 'git checkout', 'git switch', 'git reset', 'git merge', ' > ', ' >> ')
+
+# README 운영자 절차(readme-op-1..8 · T099 보정 2026-12-16): 블록 역할을 정하는 고정 줄과 vault-unseal.md §0 대조 조각. README · vault-unseal.md
+# 원문과 글자 그대로(ordinal) 비교한다 — 홑따옴표 문자열이라 백틱(`r · `n)과 $는 글자 그대로다.
+#   블록 역할: 1) 신원 확인 = $ReadmeSealHttpCmd · 2) plan = $ReadmePlanCmd · 3) apply = $ReadmeApplyCmd · 4) 확인 plan = $ReadmeVerifyCmd ·
+#   5) 창 종료 = $ReadmePlanFileTest로 시작하는 줄.
+$ReadmeOpSection = '## 운영자 절차(plan · apply — 에이전트는 실행하지 않는다)'
+$ReadmeChecklistRef = '「창 시작 체크리스트(창 B·C·D 첫 줄)」'
+$UnsealChecklistHeading = '### 창 시작 체크리스트(창 B·C·D 첫 줄)'
+$ReadmeTokenCode = '$env:VAULT_TOKEN = (Read-Host -AsSecureString ''VAULT_TOKEN'' | ConvertFrom-SecureString -AsPlainText).TrimEnd("`r", "`n")'
+$ReadmeClipCode = 'Set-Clipboard -Value '' '''
+$ReadmeVaultAddr = '$env:VAULT_ADDR = ''http://127.0.0.1:18200'''
+$ReadmeSealHttpCmd = 'curl.exe -s -o NUL -w "%{http_code}`n" http://127.0.0.1:18200/v1/sys/seal-status'
+$ReadmeSealBodyCmd = 'curl.exe -s http://127.0.0.1:18200/v1/sys/seal-status'
+# 기대 cluster_name = bootstrap.md §3 T044 「git 밖 라이브 상태」(vault-unseal.md §1 「T044 실측」 · O-10 · O-8 · W-7 블록과 같은 값).
+$VaultClusterName = 'vault-cluster-d3b29227'
+$ReadmeSealJudge = '$ss = ' + $ReadmeSealBodyCmd + ' | ConvertFrom-Json; "initialized=$($ss.initialized) (기대 True) · sealed=$($ss.sealed) (기대 False) · cluster_name=$($ss.cluster_name) (기대 ' + $VaultClusterName + ')"'
+$ReadmePlanCmd = 'tofu "-chdir=infra/grafana" plan "-out=t099.tfplan"'
+$ReadmeApplyCmd = 'tofu "-chdir=infra/grafana" apply t099.tfplan'
+$ReadmeVerifyCmd = 'tofu "-chdir=infra/grafana" plan "-detailed-exitcode"'
+$ReadmePlanFileRm = 'Remove-Item infra/grafana/t099.tfplan -ErrorAction SilentlyContinue'
+$ReadmePlanFileTest = 'Test-Path infra/grafana/t099.tfplan'
+# 정지점 요약 3 = contact point 가림 줄(T099 보정 2026-12-16 · 리뷰 r2): grafana 4.45.x의 grafana_contact_point `discord` · `email`은 set 중첩
+# 블록(nesting_mode = set)이고 sensitive 속성(discord.url · discord.settings · email.settings)을 품는다 — OpenTofu는 그런 블록의 내용 전체를
+# 아래 주석 두 줄로 가린다. 그래서 `addresses` 줄 · `url = (sensitive value)` 줄은 plan에 나오지 않는다(옛 요약 3 · 4는 붙일 수 없었다).
+# 출력 꼴 = 스크래치 실측(tofu 1.12.6 · grafana 4.45.2 · 로컬 상태 · 닫힌 루프백 provider) — 실제 plan 확인(VD). 조각은 README 원문 그대로(ordinal).
+$ReadmeHiddenBlockFrags = [string[]]@(
+    '`+ discord {`', '`+ email {`',
+    '`# At least one attribute in this block is (or was) sensitive,`', '`# so its contents will not be displayed.`',
+    '스크래치 실측(tofu 1.12.6 · grafana 4.45.2) — 실제 plan 확인(VD)', '「contact point 가림 아님」')
+# 정지점 요약 4 = 2) plan 블록이 plan 줄 뒤에 찍는 비밀 아닌 확인 줄(contact point 이메일 주소는 plan에서 가려진다). 이 접두로 시작하는 코드 줄.
+$ReadmeAlertEmailEcho = '"alert_email=$env:TF_VAR_alert_email'
 
 # Invoke-TofuIsolated env 격리 증명(iso-env-1 · fix-r2 N6): 부모에 잠시 두는 합성 이름. 자식에서 전부 없어야 한다.
 # 실제 자격 이름(VAULT_TOKEN · GRAFANA_AUTH 등)은 건드리지 않는다 — VAULT_ · GRAFANA_ 접두는 합성 이름으로만 본다.
@@ -395,6 +436,65 @@ function Get-NumberedItems([string[]]$lines) {
     , [string[]]$items.ToArray()
 }
 
+# 마크다운 `## <접두>…` 절(제목 줄이 접두로 시작하는 줄이 정확히 하나) — 제목 끝말이 바뀔 수 있는 남의 문서 절(vault-unseal.md `## §0 `)에 쓴다.
+# 줄은 TrimEnd. 제목이 정확히 하나가 아니면 $null.
+function Get-MdSectionByPrefix([string]$text, [string]$prefix) {
+    $lines = [string[]]($text -split "\n")
+    $idx = @(for ($i = 0; $i -lt $lines.Count; $i++) { if ($lines[$i].StartsWith($prefix, [StringComparison]::Ordinal)) { $i } })
+    if ($idx.Count -ne 1) { return $null }
+    $out = [Collections.Generic.List[string]]::new()
+    for ($i = $idx[0] + 1; $i -lt $lines.Count; $i++) {
+        if ($lines[$i].StartsWith('## ', [StringComparison]::Ordinal)) { break }
+        $out.Add($lines[$i].TrimEnd())
+    }
+    , [string[]]$out.ToArray()
+}
+
+# 절 줄 목록 → 코드 블록(``` 줄이 차례로 열고 닫는다). Start · End = 여는 · 닫는 줄의 절 안 번호, Lines = 그 사이 줄(TrimEnd).
+# Unclosed = 닫히지 않은 블록의 여는 줄 번호(-1 = 없음).
+function Get-Fences([string[]]$sec) {
+    $s = Get-Arr $sec
+    $list = [Collections.Generic.List[object]]::new()
+    $open = -1
+    for ($i = 0; $i -lt $s.Count; $i++) {
+        if (-not $s[$i].StartsWith('```', [StringComparison]::Ordinal)) { continue }
+        if ($open -lt 0) { $open = $i; continue }
+        $lines = [string[]]@(if ($i - $open -gt 1) { $s[($open + 1)..($i - 1)] | ForEach-Object { $_.TrimEnd() } })
+        $list.Add([pscustomobject]@{ Start = $open; End = $i; Lines = $lines })
+        $open = -1
+    }
+    [pscustomobject]@{ Fences = [object[]]$list.ToArray(); Unclosed = $open }
+}
+
+# 코드 줄의 명령 부분: 전체 행 주석 · 빈 줄 = '', 줄 끝 주석은 ' # '(앞뒤 공백) 앞까지. 문자열 안 '#'은 앞뒤 공백 없이 쓰인다(판정 블록).
+function Get-CodePart([string]$line) {
+    $t = $line.Trim()
+    if ($t.StartsWith('#', [StringComparison]::Ordinal)) { return '' }
+    $k = $t.IndexOf(' # ', [StringComparison]::Ordinal)
+    if ($k -ge 0) { return $t.Substring(0, $k).TrimEnd() }
+    $t
+}
+
+# 첫 plan의 add 대상 = .tf의 자원 인스턴스 주소(정규화 줄). for_each는 toset(local.dashboard_names)만 locals의 dashboard_names 목록으로
+# 펼친다(그 줄은 시험 dash-tf가 고정). 그 밖의 for_each · count · 머리 꼴은 '<해석 불가 …>' 표지 — README 기대와 맞지 않아 실패한다(fail closed).
+function Get-TfInstanceAddresses([string[]]$tfLines) {
+    $all = Get-Arr $tfLines
+    $names = [string[]]@($all | Where-Object { $_ -cmatch '^dashboard_names = \[' } | ForEach-Object { [regex]::Matches($_, '"([^"]+)"') } | ForEach-Object { $_.Groups[1].Value })
+    $out = [Collections.Generic.List[string]]::new()
+    foreach ($b in (Get-Blocks $all '^resource "')) {
+        $m = [regex]::Match($b[0], '^resource "(?<t>[a-z0-9_]+)" "(?<n>[a-z0-9_]+)" \{$')
+        if (-not $m.Success) { $out.Add("<해석 불가 머리: $($b[0])>"); continue }
+        $addr = $m.Groups['t'].Value + '.' + $m.Groups['n'].Value
+        $meta = [string[]]@((Get-TopLines (Get-Inner $b)) | Where-Object { $_ -cmatch '^(for_each|count) = ' })
+        if ($meta.Count -eq 0) { $out.Add($addr) }
+        elseif ($meta.Count -eq 1 -and (Test-Same $meta[0] 'for_each = toset(local.dashboard_names)') -and $names.Count -gt 0) {
+            foreach ($k in $names) { $out.Add($addr + '["' + $k + '"]') }
+        }
+        else { $out.Add("<해석 불가 for_each/count: $addr>") }
+    }
+    , [string[]]$out.ToArray()
+}
+
 # tofu 자식 프로세스(격리): 홈 · 앱 데이터 env를 $isoRoot 아래 빈 디렉터리로 바꾸고, VAULT_* · GRAFANA_* · TOFU_*와 TF_IN_AUTOMATION을
 # 뺀 TF_* 전부를 뺀다(이름 기준 — 값은 읽지 않는다). TF_DATA_DIR · TF_PLUGIN_CACHE_DIR · TF_CLI_ARGS* · TF_LOG_PATH · TF_CLI_CONFIG_FILE ·
 # TF_TOKEN_* · TF_VAR_*는 절대 경로 · 인자 · 자격이라 홈을 바꿔도 따라오지 않으므로 지운다(사례 iso-env-1 · fix-r2 N6). TF_IN_AUTOMATION은
@@ -434,7 +534,8 @@ function Invoke-Group([string]$id, [scriptblock]$body) {
     catch { New-Case $id $false "처리되지 않은 예외: $($_.Exception.Message) (line $($_.InvocationInfo.ScriptLineNumber))" }
 }
 
-# $ctx: 스택 밖 입력 원문(키 '<plan>' · '<gitignore>' · '<vault-policies>' · '<incident-doc>' · '<runbooks-test>' · '<self>') — 회귀 변이가 바꿀 수 있다.
+# $ctx: 스택 밖 입력 원문(키 '<plan>' · '<gitignore>' · '<vault-policies>' · '<incident-doc>' · '<runbooks-test>' · '<vault-unseal>' · '<self>') —
+# 회귀 변이가 바꿀 수 있다.
 function Invoke-StackCases($stack, $ctx) {
     $planText = $ctx['<plan>']
     $gitignoreText = $ctx['<gitignore>']
@@ -837,7 +938,8 @@ function Invoke-StackCases($stack, $ctx) {
         if ($open -ge 0) { $problems.Add("닫히지 않은 코드 블록(절 안 줄 $open)") }
         function Find-Fences([string]$frag) { , [object[]]@($fences | Where-Object { @($_.Lines | Where-Object { $_.Contains($frag, [StringComparison]::Ordinal) }).Count -gt 0 }) }
         $judge = Find-Fences 'git cat-file -e origin/main:docs/runbooks/incident-response.md'
-        $apply = Find-Fences 'tofu -chdir=infra/grafana apply '
+        # apply 블록 = apply 고정 줄이 든 블록(T099 보정 2026-12-16 — -chdir도 따옴표: 이전 조각 'tofu -chdir=infra/grafana apply ')
+        $apply = Find-Fences $ReadmeApplyCmd
         $iRule = @(for ($i = 0; $i -lt $sec.Count; $i++) { if ($sec[$i].Contains('첫 apply는 `docs/runbooks/incident-response.md`와 앵커 13개가 main에 들어간 뒤에만 한다', [StringComparison]::Ordinal)) { $i } })
         if ($judge.Count -ne 1) { $problems.Add("판정 블록 $($judge.Count)개(1)") }
         if ($apply.Count -ne 1) { $problems.Add("apply 블록 $($apply.Count)개(1)") }
@@ -879,6 +981,227 @@ function Invoke-StackCases($stack, $ctx) {
             if ($stat.Count -ne 1) { $problems.Add("node-ram-budget stat 패널 중 식이 [$($queries[$node])]인 것 $($stat.Count)개(1)") }
         }
         New-Case 'readme-live-1' ($problems.Count -eq 0) "NodeMemoryHigh 노드 조인 라이브 실측(T096 인계 · 조인이 비면 경보가 조용히 OK) — $($problems -join ' / ')"
+    }
+
+    # --- README 운영자 절차(T099 보정 2026-12-16 · readme-op-1..8) ---
+    # 절의 코드 블록을 역할 고정 줄(상수)로 찾는다. vault-unseal.md(<vault-unseal>)는 §0(`## §0 ` 절)에서 가리킴 · 같은 꼴을 대조하는 데에만 읽는다.
+    $opSec = [string[]](Get-Arr (Get-MdSection $readme $ReadmeOpSection))
+    $opFx = Get-Fences $opSec
+    $opFences = [object[]]$opFx.Fences
+    $unseal = [string]$ctx['<vault-unseal>']
+    $unsealS0 = [string[]](Get-Arr (Get-MdSectionByPrefix $unseal '## §0 '))
+    $unsealS0Text = $unsealS0 -join "`n"
+    function Find-OpFences([string]$frag) { , [object[]]@($opFences | Where-Object { @($_.Lines | Where-Object { $_.Contains($frag, [StringComparison]::Ordinal) }).Count -gt 0 }) }
+    function Find-OpFencesLead([string]$prefix) { , [object[]]@($opFences | Where-Object { @($_.Lines | Where-Object { $_.Trim().StartsWith($prefix, [StringComparison]::Ordinal) }).Count -gt 0 }) }
+    function Find-OpLines([string]$frag) { , [int[]]@(for ($i = 0; $i -lt $opSec.Count; $i++) { if ($opSec[$i].Contains($frag, [StringComparison]::Ordinal)) { $i } }) }
+    function Get-OpFenceAt([int]$line) { , [object[]]@($opFences | Where-Object { $_.Start -lt $line -and $_.End -gt $line }) }
+    function Find-LeadIndex([string[]]$lines, [string]$prefix, [string]$suffix) {
+        $ls = Get-Arr $lines
+        for ($k = 0; $k -lt $ls.Count; $k++) {
+            $t = $ls[$k].Trim()
+            if ($t.StartsWith($prefix, [StringComparison]::Ordinal) -and $t.EndsWith($suffix, [StringComparison]::Ordinal)) { return $k }
+        }
+        -1
+    }
+    $tokLines = Find-OpLines '$env:VAULT_TOKEN ='
+
+    Invoke-Group 'readme-op-1' {
+        # 창 시작 체크리스트는 vault-unseal.md §0 정본을 제목으로 가리킨다(줄 번호는 바뀐다). 옛 가리킴(infra/vault/backend.tf 머리 절차 0 —
+        # 2026-10-15 전 꼴: Windows PowerShell 전사 키만 읽는다)은 절 어디에도 없다. 가리킴은 토큰 줄보다 앞이다.
+        $problems = [Collections.Generic.List[string]]::new()
+        $refAll = Find-OpLines $ReadmeChecklistRef
+        $ref = [int[]]@($refAll | Where-Object { $opSec[$_].Contains('docs/runbooks/vault-unseal.md', [StringComparison]::Ordinal) })
+        if ($ref.Count -ne 1) { $problems.Add("docs/runbooks/vault-unseal.md $ReadmeChecklistRef 가리킴 줄 $($ref.Count)개(1)") }
+        elseif ($tokLines.Count -gt 0 -and $ref[0] -ge $tokLines[0]) { $problems.Add('창 시작 체크리스트 가리킴이 토큰 줄보다 뒤다') }
+        if ((Get-LineCount $unsealS0 $UnsealChecklistHeading) -ne 1) { $problems.Add("vault-unseal.md §0에 제목 [$UnsealChecklistHeading]이 정확히 하나가 아니다") }
+        foreach ($old in 'infra/vault/backend.tf', '머리 절차 0') {
+            $hits = Find-OpLines $old
+            if ($hits.Count -gt 0) { $problems.Add("옛 체크리스트 가리킴 [$old] $($hits.Count)줄") }
+        }
+        New-Case 'readme-op-1' ($problems.Count -eq 0) "README 운영자 절차: 창 시작 체크리스트 = docs/runbooks/vault-unseal.md §0 $ReadmeChecklistRef(토큰 줄보다 앞 · 옛 backend.tf 머리 절차 0 없음) — $($problems -join ' / ')"
+    }
+    Invoke-Group 'readme-op-2' {
+        # root 토큰 줄 = vault-unseal.md §0 절대 규칙 1과 같은 꼴: .TrimEnd("`r", "`n")(PM 붙여넣기의 끝 줄바꿈) · 바로 다음 줄에서 클립보드를
+        # 비운다. 두 조각은 vault-unseal.md §0에도 글자 그대로 있어야 한다(같은 꼴이라는 주장의 근거).
+        $problems = [Collections.Generic.List[string]]::new()
+        if ($tokLines.Count -ne 1) { $problems.Add("토큰 대입 줄(`$env:VAULT_TOKEN =) $($tokLines.Count)개(1)") }
+        else {
+            $i = $tokLines[0]
+            $t = $opSec[$i].Trim()
+            if (-not $t.StartsWith($ReadmeTokenCode, [StringComparison]::Ordinal)) { $problems.Add("토큰 줄이 §0 절대 규칙 1 꼴이 아니다: $t") }
+            $next = if ($i + 1 -lt $opSec.Count) { $opSec[$i + 1].Trim() } else { '' }
+            if (-not $next.StartsWith($ReadmeClipCode, [StringComparison]::Ordinal)) { $problems.Add("토큰 줄 바로 다음 줄이 클립보드 비우기가 아니다: $next") }
+            $at = Get-OpFenceAt $i
+            if ($at.Count -ne 1) { $problems.Add('토큰 줄이 코드 블록 밖이다') }
+        }
+        foreach ($need in $ReadmeTokenCode, $ReadmeClipCode) {
+            if (-not $unsealS0Text.Contains($need, [StringComparison]::Ordinal)) { $problems.Add("vault-unseal.md §0(절대 규칙 1)에 없음: $need") }
+        }
+        New-Case 'readme-op-2' ($problems.Count -eq 0) "README 운영자 절차: root 토큰 줄 = vault-unseal.md §0 절대 규칙 1 꼴(.TrimEnd · 다음 줄 클립보드 비우기) — $($problems -join ' / ')"
+    }
+    Invoke-Group 'readme-op-3' {
+        # -flag=value 인자는 따옴표로 감싼다(vault-unseal.md §0 절대 규칙 3 — 따옴표 없는 -out=t099.tfplan은 PowerShell이 가른다). 절의 모든
+        # 코드 블록 줄(주석 포함)을 본다. plan 줄은 정확히 하나다.
+        $problems = [Collections.Generic.List[string]]::new()
+        foreach ($f in $opFences) {
+            foreach ($l in $f.Lines) { if ($l -cmatch '(?:^|\s)-[A-Za-z][A-Za-z0-9_-]*=') { $problems.Add("따옴표 없는 -flag=value: $($l.Trim())") } }
+        }
+        $pl = Find-OpLines $ReadmePlanCmd
+        if ($pl.Count -ne 1) { $problems.Add("plan 줄 [$ReadmePlanCmd] $($pl.Count)개(1)") }
+        New-Case 'readme-op-3' ($problems.Count -eq 0) "README 운영자 절차: -flag=value 인자는 따옴표로 감싼다(vault-unseal.md §0 절대 규칙 3) — $($problems -join ' / ')"
+    }
+    Invoke-Group 'readme-op-4' {
+        # plan → 검토 → apply(.claude/rules/infra.md): plan 블록과 apply 블록은 다른 블록이고 plan이 앞이다. 그 사이 글(정지점)에 「plan 확인됨」과
+        # 운영자가 컨트롤러에 붙일 요약 넷이 목록 항목(줄 머리 '- ') 정확히 넷으로, 차례로 있다: 개수 줄 · 주소 줄 · contact point 가림 줄
+        # ($ReadmeHiddenBlockFrags) · 2)의 `alert_email=` 줄(T099 보정 2026-12-16 · 리뷰 r2 — 옛 `addresses` 줄 · `url = (sensitive value)` 줄은
+        # plan에 나오지 않아 붙일 수 없었다. 그 항목을 다섯째로 되살리면 FAIL). 2) plan 블록은 plan 줄 뒤에 $ReadmeAlertEmailEcho 줄 하나를 찍는다.
+        # 기대 개수 · 주소 = .tf의 자원 인스턴스(첫 plan = 전부 add — Get-TfInstanceAddresses · 주소는 요약 2 항목에서만 읽는다). apply 블록은
+        # Read-Host 정지점으로 시작해 } else { 로 끝나는 한 문장(if … else)이다 — 통째로 붙여도 정지점을 건너뛰지 않고, 줄 단위로 들어가면 다음
+        # 줄이 답이 되어 중단 쪽으로 간다.
+        $problems = [Collections.Generic.List[string]]::new()
+        if ($opFx.Unclosed -ge 0) { $problems.Add("닫히지 않은 코드 블록(절 안 줄 $($opFx.Unclosed))") }
+        $pf = Find-OpFences $ReadmePlanCmd
+        $af = Find-OpFences $ReadmeApplyCmd
+        if ($pf.Count -ne 1) { $problems.Add("plan 블록 $($pf.Count)개(1)") }
+        if ($af.Count -ne 1) { $problems.Add("apply 블록 $($af.Count)개(1)") }
+        if ($pf.Count -eq 1 -and $af.Count -eq 1) {
+            $p = $pf[0]
+            $a = $af[0]
+            if ($p.Start -ge $a.Start) { $problems.Add('plan 블록이 apply 블록과 같은 블록이거나 그 뒤다') }
+            else {
+                $code = [string[]]@($a.Lines | Where-Object { (Get-CodePart $_).Length -gt 0 })
+                $first = if ($code.Count -gt 0) { $code[0].Trim() } else { '' }
+                $last = if ($code.Count -gt 0) { $code[-1].Trim() } else { '' }
+                $gateOk = $first.StartsWith('if ((Read-Host ''', [StringComparison]::Ordinal) -and $first.Contains('「plan 확인됨」', [StringComparison]::Ordinal) -and
+                    $first.EndsWith(") -ceq 'apply') {", [StringComparison]::Ordinal)
+                if (-not $gateOk) { $problems.Add("apply 블록 첫 코드 줄이 정지점 [if ((Read-Host '…「plan 확인됨」…') -ceq 'apply') {]이 아니다: $first") }
+                if (-not $last.StartsWith('} else {', [StringComparison]::Ordinal)) { $problems.Add("apply 블록 끝 코드 줄이 [} else {]로 시작하지 않는다(정지점 if … else 한 문장): $last") }
+                $gap = [string[]]@(if ($a.Start - $p.End -gt 1) { $opSec[($p.End + 1)..($a.Start - 1)] })
+                $gapText = $gap -join "`n"
+                if (-not $gapText.Contains('「plan 확인됨」', [StringComparison]::Ordinal)) { $problems.Add('정지점 글(plan 블록과 apply 블록 사이)에 없음: 「plan 확인됨」') }
+                $want = Get-TfInstanceAddresses $tfAll
+                $countLine = '`Plan: ' + $want.Count + ' to add, 0 to change, 0 to destroy.`'
+                $bullets = [string[]]@($gap | Where-Object { $_.StartsWith('- ', [StringComparison]::Ordinal) })
+                if ($bullets.Count -ne 4) { $problems.Add("정지점 요약 항목(줄 머리 '- ') $($bullets.Count)개(4 — 개수 줄 · 주소 줄 · contact point 가림 줄 · alert_email 줄)") }
+                else {
+                    if (-not $bullets[0].Contains($countLine, [StringComparison]::Ordinal)) { $problems.Add("요약 1(개수 줄)에 없음: $countLine") }
+                    $got = [string[]]@([regex]::Matches($bullets[1], '`([a-z][a-z0-9]*_[a-z0-9_]+\.[a-z0-9_]+(?:\["[^"]+"\])?)`') | ForEach-Object { $_.Groups[1].Value })
+                    if (-not (Test-SetEqual $got $want)) { $problems.Add("요약 2(주소 줄) 기대 주소 [$($got -join ', ')] ≠ .tf 자원 인스턴스 [$($want -join ', ')]") }
+                    foreach ($need in $ReadmeHiddenBlockFrags) {
+                        if (-not $bullets[2].Contains($need, [StringComparison]::Ordinal)) { $problems.Add("요약 3(contact point 가림 줄)에 없음: $need") }
+                    }
+                    if (-not $bullets[3].Contains('`alert_email=`', [StringComparison]::Ordinal)) { $problems.Add('요약 4(2)의 alert_email 줄)에 없음: `alert_email=`') }
+                }
+                $planAt = Find-LeadIndex $p.Lines $ReadmePlanCmd ''
+                $echoAt = [int[]]@(for ($k = 0; $k -lt $p.Lines.Count; $k++) { if ($p.Lines[$k].Trim().StartsWith($ReadmeAlertEmailEcho, [StringComparison]::Ordinal)) { $k } })
+                if ($echoAt.Count -ne 1 -or $planAt -lt 0 -or $echoAt[0] -le $planAt) {
+                    $problems.Add("2) plan 블록: plan 줄 뒤에 [$ReadmeAlertEmailEcho…] 줄이 정확히 하나가 아니다(contact point 이메일 주소는 plan에서 가려진다 — 줄 $($echoAt -join ',') · plan 줄 $planAt)")
+                }
+            }
+        }
+        New-Case 'readme-op-4' ($problems.Count -eq 0) "README 운영자 절차: plan 블록(+ alert_email 확인 줄) → 정지점(「plan 확인됨」 · 요약 넷 = 개수 줄 · 주소 줄 = .tf · contact point 가림 줄 · alert_email 줄) → apply 블록(Read-Host 정지점 if … else) — $($problems -join ' / ')"
+    }
+    Invoke-Group 'readme-op-5' {
+        # root 토큰을 넣기 전 Vault 신원 확인: vault-unseal.md §0 「도달 경로(유일)」의 seal-status 명령 두 줄 글자 그대로(HTTP 200 · 본문) + 같은
+        # 응답의 cluster_name = $VaultClusterName(O-10 · O-8 · W-7 블록과 같은 판정). 신원 블록은 토큰 블록보다 앞의 다른 블록이고 읽기
+        # 전용이다(VAULT_TOKEN · tofu 0).
+        $problems = [Collections.Generic.List[string]]::new()
+        $idf = Find-OpFences $ReadmeSealHttpCmd
+        $tf = [object[]]@()
+        if ($tokLines.Count -eq 1) { $tf = Get-OpFenceAt $tokLines[0] }
+        if ($idf.Count -ne 1) { $problems.Add("신원 확인 블록(seal-status HTTP 코드 줄) $($idf.Count)개(1)") }
+        if ($tf.Count -ne 1) { $problems.Add('토큰 줄이 든 코드 블록을 찾지 못했다') }
+        if ($idf.Count -eq 1) {
+            $b = $idf[0]
+            $trim = [string[]]@($b.Lines | ForEach-Object { $_.Trim() })
+            if ($tf.Count -eq 1 -and $b.Start -ge $tf[0].Start) { $problems.Add('신원 확인 블록이 토큰 블록과 같은 블록이거나 그 뒤다') }
+            if ((Get-LineCount $trim $ReadmeVaultAddr) -ne 1) { $problems.Add("신원 블록에 [$ReadmeVaultAddr] 줄이 정확히 하나가 아니다") }
+            if (@($trim | Where-Object { $_.StartsWith($ReadmeSealHttpCmd, [StringComparison]::Ordinal) }).Count -ne 1) { $problems.Add("신원 블록에 [$ReadmeSealHttpCmd]로 시작하는 줄이 정확히 하나가 아니다") }
+            if ((Get-LineCount $trim $ReadmeSealJudge) -ne 1) { $problems.Add("신원 블록에 판정 줄 [$ReadmeSealJudge]이 정확히 하나가 아니다") }
+            $rw = @($b.Lines | Where-Object { $c = Get-CodePart $_; $c.Contains('VAULT_TOKEN', [StringComparison]::Ordinal) -or $c -cmatch '(?<![\w-])tofu\s' })
+            if ($rw.Count -gt 0) { $problems.Add("신원 블록(읽기 전용)에 토큰 · tofu 줄: $($rw -join ' ; ')") }
+        }
+        foreach ($need in $ReadmeSealHttpCmd, $ReadmeSealBodyCmd) {
+            if (-not $unsealS0Text.Contains($need, [StringComparison]::Ordinal)) { $problems.Add("vault-unseal.md §0(도달 경로)에 없음: $need") }
+        }
+        if (-not $unseal.Contains($VaultClusterName, [StringComparison]::Ordinal)) { $problems.Add("vault-unseal.md에 없음: $VaultClusterName") }
+        New-Case 'readme-op-5' ($problems.Count -eq 0) "README 운영자 절차: root 토큰 전 Vault 신원 확인(seal-status 200 · cluster_name $VaultClusterName — vault-unseal.md §0 명령 그대로) — $($problems -join ' / ')"
+    }
+    Invoke-Group 'readme-op-6' {
+        # plan 파일 t099.tfplan은 Vault data 소스 결과(Discord webhook URL)를 평문으로 담는다 → 고지 문장 한 줄 · 모든 갈래 삭제(2) plan 앞의 이전
+        # 파일 · 2) plan 오류 · 3) finally = apply 성공 · 오류 · Ctrl+C · 3) else = 정지점 중단 · 5) 창 종료) · 5)의 Test-Path … False ·
+        # 코드 줄에 tofu show · -json 0(plan 파일을 열지 않는다). 5)는 절의 마지막 코드 블록이다.
+        $problems = [Collections.Generic.List[string]]::new()
+        $noteFrags = [string[]]@('`t099.tfplan`', 'Discord webhook URL', '평문', '`tofu show`', 'JSON', '어느 갈래든')
+        $notes = @($opSec | Where-Object { $l = $_; @($noteFrags | Where-Object { -not $l.Contains($_, [StringComparison]::Ordinal) }).Count -eq 0 })
+        if ($notes.Count -ne 1) { $problems.Add("plan 파일 고지 문장(조각 $($noteFrags -join ' · ')이 모두 든 줄) $($notes.Count)개(1)") }
+        $pf = Find-OpFences $ReadmePlanCmd
+        $af = Find-OpFences $ReadmeApplyCmd
+        $ef = Find-OpFencesLead $ReadmePlanFileTest
+        if ($pf.Count -eq 1) {
+            $planAt = Find-LeadIndex $pf[0].Lines $ReadmePlanCmd ''
+            $preAt = Find-LeadIndex $pf[0].Lines $ReadmePlanFileRm ''
+            if ($preAt -lt 0 -or $preAt -ge $planAt) { $problems.Add('2) plan 블록: plan 줄 앞에 이전 plan 파일 삭제 줄이 없다') }
+            $onErr = @($pf[0].Lines | Where-Object { $_.Contains('-ne 0', [StringComparison]::Ordinal) -and $_.Contains($ReadmePlanFileRm, [StringComparison]::Ordinal) })
+            if ($onErr.Count -ne 1) { $problems.Add('2) plan 블록: plan 오류(exit ≠ 0) 때 plan 파일을 지우는 줄이 정확히 하나가 아니다') }
+        }
+        else { $problems.Add("plan 블록 $($pf.Count)개(1)") }
+        if ($af.Count -eq 1) {
+            $fin = @($af[0].Lines | Where-Object { $_.Trim().StartsWith('finally {', [StringComparison]::Ordinal) -and $_.Contains($ReadmePlanFileRm, [StringComparison]::Ordinal) })
+            if ($fin.Count -ne 1) { $problems.Add('3) apply 블록: finally에서 plan 파일을 지우지 않는다(apply 성공 · 오류 · Ctrl+C)') }
+            $els = @($af[0].Lines | Where-Object { $_.Trim().StartsWith('} else {', [StringComparison]::Ordinal) -and $_.Contains($ReadmePlanFileRm, [StringComparison]::Ordinal) })
+            if ($els.Count -ne 1) { $problems.Add('3) apply 블록: 정지점 중단(else)에서 plan 파일을 지우지 않는다') }
+        }
+        else { $problems.Add("apply 블록 $($af.Count)개(1)") }
+        if ($ef.Count -eq 1) {
+            $e = $ef[0]
+            $rmAt = Find-LeadIndex $e.Lines $ReadmePlanFileRm ''
+            $tpAt = Find-LeadIndex $e.Lines $ReadmePlanFileTest '# False'
+            if ($rmAt -lt 0 -or $tpAt -lt 0 -or $rmAt -ge $tpAt) { $problems.Add("5) 창 종료 블록: [$ReadmePlanFileRm] 뒤에 [$ReadmePlanFileTest … # False] 줄이 있어야 한다") }
+            # 컨트롤러 보정 2026-12-16(검사 low): 5)의 삭제 · Test-Path는 저장소 루트 기준 상대 경로라, 창 위치가 다르면 삭제는 조용히 건너뛰고
+            #   Test-Path는 그래도 False를 찍는다(webhook 평문 plan 파일이 남아도 종료 확인이 통과한 것처럼 보인다) → 삭제 줄 앞에 저장소 루트 확인 줄.
+            $rootLead = '"저장소 루트=$(Test-Path infra/grafana/alert-rules.json)'
+            $rootAt = Find-LeadIndex $e.Lines $rootLead ''
+            if ($rootAt -lt 0 -or ($rmAt -ge 0 -and $rootAt -ge $rmAt)) { $problems.Add("5) 창 종료 블록: 삭제 줄 앞에 저장소 루트 확인 줄([$rootLead …])이 있어야 한다") }
+            if (@($opFences | Where-Object { $_.Start -gt $e.Start }).Count -gt 0) { $problems.Add('5) 창 종료 블록이 절의 마지막 코드 블록이 아니다') }
+            if ($af.Count -eq 1 -and $e.Start -le $af[0].Start) { $problems.Add('5) 창 종료 블록이 apply 블록보다 앞이다') }
+        }
+        else { $problems.Add("창 종료 블록(줄 머리 [$ReadmePlanFileTest]) $($ef.Count)개(1)") }
+        foreach ($f in $opFences) {
+            foreach ($l in $f.Lines) {
+                $c = Get-CodePart $l
+                if ($c -cmatch '(?<![\w-])tofu\s' -and ($c -cmatch '\sshow(\s|$)' -or $c.Contains('-json', [StringComparison]::Ordinal))) { $problems.Add("plan 파일을 여는 tofu 줄(show · -json): $c") }
+            }
+        }
+        New-Case 'readme-op-6' ($problems.Count -eq 0) "README 운영자 절차: plan 파일(webhook 평문) 고지 · 모든 갈래 삭제 · 창 종료 Test-Path False · tofu show 0 — $($problems -join ' / ')"
+    }
+    Invoke-Group 'readme-op-7' {
+        # apply 뒤 확인 plan: -out 없이(파일 0) 다시 plan → 'No changes.'여야 하고, 차이는 보고만 한다(다시 apply하지 않는다).
+        $problems = [Collections.Generic.List[string]]::new()
+        $vf = Find-OpFences $ReadmeVerifyCmd
+        $af = Find-OpFences $ReadmeApplyCmd
+        if ($vf.Count -ne 1) { $problems.Add("확인 plan 블록 [$ReadmeVerifyCmd] $($vf.Count)개(1)") }
+        elseif ($af.Count -ne 1 -or $vf[0].Start -le $af[0].Start) { $problems.Add('확인 plan 블록이 apply 블록 뒤의 다른 블록이 아니다') }
+        else {
+            $bad = @($vf[0].Lines | Where-Object { $c = Get-CodePart $_; $c.Contains('-out=', [StringComparison]::Ordinal) -or $c.Contains(' apply', [StringComparison]::Ordinal) })
+            if ($bad.Count -gt 0) { $problems.Add("확인 plan 블록에 -out · apply: $($bad -join ' ; ')") }
+            $after = [string[]]@(if ($vf[0].End + 1 -lt $opSec.Count) { $opSec[($vf[0].End + 1)..($opSec.Count - 1)] })
+            $verdict = @($after | Where-Object { $_.Contains('`No changes.`', [StringComparison]::Ordinal) -and $_.Contains('다시 apply하지 않는다', [StringComparison]::Ordinal) })
+            if ($verdict.Count -ne 1) { $problems.Add("확인 plan 블록 뒤 판정 문장(``No changes.`` · 다시 apply하지 않는다) $($verdict.Count)개(1)") }
+        }
+        New-Case 'readme-op-7' ($problems.Count -eq 0) "README 운영자 절차: apply 뒤 확인 plan(-out 없이) = No changes. · 차이는 보고만(다시 apply하지 않는다) — $($problems -join ' / ')"
+    }
+    Invoke-Group 'readme-op-8' {
+        # 첫 apply 전 알림 정책 사전 확인(읽기 전용 · UI): grafana_notification_policy가 조직의 정책 트리 전체를 대체하므로 기본 정책 · 기본
+        # contact point · mute timing 0 말고 다른 것이 있으면 멈춘다. UI 경로는 저장소에 정본이 없어 VD 표지를 단다. 위치 = 신원 확인 블록 앞.
+        $problems = [Collections.Generic.List[string]]::new()
+        $idf = Find-OpFences $ReadmeSealHttpCmd
+        $end = if ($idf.Count -ge 1) { $idf[0].Start } else { $opSec.Count }
+        $preText = if ($end -gt 0) { ($opSec[0..($end - 1)]) -join "`n" } else { '' }
+        foreach ($need in '알림 정책 사전 확인', '첫 apply 전', '`/alerting/routes`', '`/alerting/notifications`', '공식 문서 기준 — 실제 화면 확인(VD)', '하나라도 있으면 멈추고') {
+            if (-not $preText.Contains($need, [StringComparison]::Ordinal)) { $problems.Add("신원 확인 블록 앞(첫 apply 전 확인)에 없음: $need") }
+        }
+        New-Case 'readme-op-8' ($problems.Count -eq 0) "README 운영자 절차: 첫 apply 전 알림 정책 UI 사전 확인(기본 정책 · 기본 contact point · mute timing 0 — 다르면 멈춤 · VD 표지) — $($problems -join ' / ')"
     }
 
     # --- 대시보드 ---
@@ -995,6 +1318,34 @@ $Regressions = @(
     @{ Id = 'reg-readme-count-only'; File = 'README.md'; Find = '$doc = @(git show origin/main:docs/runbooks/incident-response.md | ForEach-Object { $_.TrimEnd() })'; Replace = '(git show origin/main:docs/runbooks/incident-response.md | Select-String -CaseSensitive ''^#### [a-z0-9-]+$'').Count   # 기대 13'; Expect = @('readme-pre-2') }
     @{ Id = 'reg-readme-judge-merged'; File = 'README.md'; Find = ('(기대 빈 목록)"' + "`n" + '```' + "`n`n" + '```powershell'); Replace = '(기대 빈 목록)"'; Expect = @('readme-pre-2') }
     @{ Id = 'reg-readme-judge-write'; File = 'README.md'; Find = 'git fetch origin main'; Replace = "git fetch origin main`ntofu -chdir=infra/grafana init -input=false"; Expect = @('readme-pre-2') }
+    # T099 보정 2026-12-16(readme-op-1..8): 운영자 절차의 결함을 되살리면 해당 사례가 FAIL한다 · <vault-unseal> 변이 = 정본 §0과 어긋남
+    @{ Id = 'reg-readme-op-checklist'; File = 'README.md'; Find = 'docs/runbooks/vault-unseal.md §0 「창 시작 체크리스트(창 B·C·D 첫 줄)」'; Replace = 'infra/vault/backend.tf 머리 절차 0'; Expect = @('readme-op-1') }
+    @{ Id = 'reg-unseal-checklist-heading'; File = '<vault-unseal>'; Find = $UnsealChecklistHeading; Replace = '### 창 시작 체크리스트'; Expect = @('readme-op-1') }
+    @{ Id = 'reg-readme-op-trimend'; File = 'README.md'; Find = '-AsPlainText).TrimEnd("`r", "`n")   # PM에서'; Replace = '-AsPlainText)   # PM에서'; Expect = @('readme-op-2') }
+    @{ Id = 'reg-readme-op-clip'; File = 'README.md'; Find = ("`n" + $ReadmeClipCode); Replace = "`n# 클립보드 비우기 생략"; Expect = @('readme-op-2') }
+    @{ Id = 'reg-unseal-token-form'; File = '<vault-unseal>'; Find = $ReadmeTokenCode; Replace = '$env:VAULT_TOKEN = (Read-Host -AsSecureString ''VAULT_TOKEN'' | ConvertFrom-SecureString -AsPlainText)'; Expect = @('readme-op-2') }
+    @{ Id = 'reg-readme-op-quote-out'; File = 'README.md'; Find = 'plan "-out=t099.tfplan"'; Replace = 'plan -out=t099.tfplan'; Expect = @('readme-op-3') }
+    @{ Id = 'reg-readme-op-quote-chdir'; File = 'README.md'; Find = 'tofu "-chdir=infra/grafana" init'; Replace = 'tofu -chdir=infra/grafana init'; Expect = @('readme-op-3') }
+    @{ Id = 'reg-readme-op-merged'; File = 'README.md'; Find = '; $planRc = $LASTEXITCODE'; Replace = ('; $planRc = $LASTEXITCODE' + "`n" + $ReadmeApplyCmd); Expect = @('readme-op-4') }
+    @{ Id = 'reg-readme-op-gate'; File = 'README.md'; Find = ") -ceq 'apply') {"; Replace = ") -ne 'q') {"; Expect = @('readme-op-4') }
+    @{ Id = 'reg-readme-op-addr'; File = 'README.md'; Find = ' · `grafana_mute_timing.upgrade_window`'; Replace = ''; Expect = @('readme-op-4') }
+    @{ Id = 'reg-readme-op-tf-addr'; File = 'dashboards.tf'; Find = ', "outbox-kafka"]'; Replace = ', "outbox-kafka", "t099-extra"]'; Expect = @('readme-op-4') }
+    @{ Id = 'reg-readme-op-cluster'; File = 'README.md'; Find = "(기대 $VaultClusterName)"; Replace = '(기대 아무 Vault)'; Expect = @('readme-op-5') }
+    @{ Id = 'reg-readme-op-identity-token'; File = 'README.md'; Find = $ReadmeVaultAddr; Replace = ($ReadmeVaultAddr + "`n" + '$env:VAULT_TOKEN = $null'); Expect = @('readme-op-5') }
+    @{ Id = 'reg-unseal-seal-cmd'; File = '<vault-unseal>'; Find = $ReadmeSealHttpCmd; Replace = 'curl.exe -s http://127.0.0.1:18200/v1/sys/health'; Expect = @('readme-op-5') }
+    @{ Id = 'reg-readme-op-finally'; File = 'README.md'; Find = ('finally { ' + $ReadmePlanFileRm + ';'); Replace = 'finally {'; Expect = @('readme-op-6') }
+    @{ Id = 'reg-readme-op-plan-error'; File = 'README.md'; Find = ('if ($planRc -ne 0) { ' + $ReadmePlanFileRm + ' }'); Replace = 'if ($planRc -ne 0) { ''plan 실패'' }'; Expect = @('readme-op-6') }
+    @{ Id = 'reg-readme-op-endcheck'; File = 'README.md'; Find = ($ReadmePlanFileTest + '   # False'); Replace = '# (끝 확인 생략)'; Expect = @('readme-op-6') }
+    @{ Id = 'reg-readme-op-show'; File = 'README.md'; Find = $ReadmeVerifyCmd; Replace = 'tofu "-chdir=infra/grafana" show t099.tfplan'; Expect = @('readme-op-6', 'readme-op-7') }
+    @{ Id = 'reg-readme-op-notice'; File = 'README.md'; Find = '암호화되지 않은 채(평문)'; Replace = '암호화되지 않은 채'; Expect = @('readme-op-6') }
+    @{ Id = 'reg-readme-op-reapply'; File = 'README.md'; Find = '다시 apply하지 않는다'; Replace = '다시 apply한다'; Expect = @('readme-op-7') }
+    @{ Id = 'reg-readme-op-policy-vd'; File = 'README.md'; Find = '공식 문서 기준 — 실제 화면 확인(VD)'; Replace = '공식 문서 기준'; Expect = @('readme-op-8') }
+    # T099 보정 2026-12-16 r2(리뷰: contact point `email` · `discord`는 plan에서 블록째 가려진다 — 옛 요약 3 · 4는 plan에 없는 줄을 붙이라 했다)
+    @{ Id = 'reg-readme-op-hidden-old'; File = 'README.md'; Find = ("`n" + '- contact point 가림 줄'); Replace = ("`n" + '- contact point `email` 블록의 `addresses` 줄(목록이 여러 줄이면 `]`까지) — `TF_VAR_alert_email`로 넣은 주소 하나다.' + "`n" + '- contact point 가림 줄'); Expect = @('readme-op-4') }
+    @{ Id = 'reg-readme-op-hidden-comment'; File = 'README.md'; Find = '`# so its contents will not be displayed.`'; Replace = '`url = (sensitive value)`'; Expect = @('readme-op-4') }
+    @{ Id = 'reg-readme-op-hidden-vd'; File = 'README.md'; Find = '스크래치 실측(tofu 1.12.6 · grafana 4.45.2) — 실제 plan 확인(VD)'; Replace = '스크래치 실측(tofu 1.12.6 · grafana 4.45.2)'; Expect = @('readme-op-4') }
+    @{ Id = 'reg-readme-op-email-echo'; File = 'README.md'; Find = ("`n" + $ReadmeAlertEmailEcho); Replace = ("`n" + '# ' + $ReadmeAlertEmailEcho); Expect = @('readme-op-4') }
+    @{ Id = 'reg-readme-op-email-bullet'; File = 'README.md'; Find = ("`n" + '- `alert_email=` 줄'); Replace = ("`n" + '- 이메일 확인 줄'); Expect = @('readme-op-4') }
 )
 
 function Invoke-RegressionCases($stack, $ctx) {
@@ -1039,12 +1390,13 @@ $ctx['<gitignore>'] = Read-TextOrEmpty $GitignorePath
 $ctx['<vault-policies>'] = Read-TextOrEmpty $VaultPoliciesPath
 $ctx['<incident-doc>'] = Read-TextOrEmpty $IncidentDocPath
 $ctx['<runbooks-test>'] = Read-TextOrEmpty $RunbooksTestPath
+$ctx['<vault-unseal>'] = Read-TextOrEmpty $VaultUnsealPath
 $ctx['<self>'] = Read-TextOrEmpty $PSCommandPath
 
 $results = [Collections.Generic.List[object]]::new()
 $results.Add((New-Case 'stack-dir' ($stack.Count -gt 0) "스택 디렉터리가 없거나 비었다: $StackDir"))
 $results.Add((New-Case 'plan-file' ($ctx['<plan>'].Length -gt 0) "plan 파일을 읽지 못했다: $PlanPath"))
-$missingInputs = @(@(@('<vault-policies>', $VaultPoliciesPath), @('<incident-doc>', $IncidentDocPath), @('<runbooks-test>', $RunbooksTestPath)) |
+$missingInputs = @(@(@('<vault-policies>', $VaultPoliciesPath), @('<incident-doc>', $IncidentDocPath), @('<runbooks-test>', $RunbooksTestPath), @('<vault-unseal>', $VaultUnsealPath)) |
         Where-Object { $ctx[$_[0]].Length -eq 0 } | ForEach-Object { $_[1] })
 $results.Add((New-Case 'input-files' ($missingInputs.Count -eq 0) "스택 밖 입력 파일을 읽지 못했다: $($missingInputs -join ', ')"))
 foreach ($c in @(Invoke-StackCases $stack $ctx)) { $results.Add($c) }
