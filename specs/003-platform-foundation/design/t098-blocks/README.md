@@ -12,10 +12,10 @@
 |---|---|---|---|---|
 | `r1-gc-kv-judge.ps1` | R | 판정(운영자 · 창 D · 쓰기 0) | 286 | `kv/platform/grafana-cloud` 판정 — absent · present(키 일곱 정확) · dead · 키 어긋남 · 읽기 오류 + 하위 `iac` · `alerting`(T099 몫) 있음 · 없음 INFO 한 줄 |
 | `w1-gc-kv-seed.ps1` | W | 쓰기(운영자 · 창 D) | 365 | 값 일곱(보안 입력) → 꼴 · 서로 다름(Vault 0) → 도달 · 신원 → root 토큰 → 판정(같으면 SKIP · 다르면 STOP) → `seed` → `kv put -cas=0`(JSON stdin · 그 요청만 `VAULT_MAX_RETRIES=0`) → 되읽기 SHA-256 · v1(비 0이면 CAS여도 재판정) |
-| `harness.ps1` | — | 모의 하네스 | 1323 | 블록 둘을 **사례마다 격리된 자식 pwsh**(env 허용 목록)에서 모의로만 돌린다 · 정적 관문 · SELF-home · SELF-canary · 변이 시험(`-Mutate`)(§6) |
+| `harness.ps1` | — | 모의 하네스 | 1333 | 블록 둘을 **사례마다 격리된 자식 pwsh**(env 허용 목록)에서 모의로만 돌린다 · 정적 관문 · SELF-home · SELF-canary · 변이 시험(`-Mutate`)(§6) |
 | `README.md` | — | — | — | 이 문서 |
 
-줄 수 · sha256(앞 8자)은 마지막 전체 하네스 실행 때의 값이다(T099 보정 뒤 · 2026-12-16 · 실행 ID 36144fadf9f8 — 168/168 · 변이 45/45): R `2f098ebb` · W `96f8d1e4` · 하네스 `52c817ec`. 그 전(리뷰 보정 뒤 · 컨트롤러 재실행 — W finally 「다음」 안내를 끝 줄에 따라 가르도록 고친 뒤 164/164 · 변이 44/44 · 라이브 세션이 돈 판): R `0ae1666e` · W `96f8d1e4` · 하네스 `e2d1bb4e`. 하네스는 블록 규약 대상이 아니다(빈 줄 · 함수 정의가 있다).
+줄 수 · sha256(앞 8자)은 마지막 전체 하네스 실행 때의 값이다(T099 보정 2026-12-17 뒤 — 노출 바늘 · 하네스만 · 실행 ID 5ad85ee3c8d4 — 168/168 · 변이 a78e360a8319(46/46)): R `2f098ebb` · W `96f8d1e4` · 하네스 `581ed2c5`. 그 전(T099 보정 2026-12-16 · 빈 LIST · 실행 36144fadf9f8 — 168/168 · 변이 45/45): R · W 같음 · 하네스 `52c817ec`. 그 전(리뷰 보정 뒤 · 컨트롤러 재실행 — W finally 「다음」 안내를 끝 줄에 따라 가르도록 고친 뒤 164/164 · 변이 44/44 · 라이브 세션이 돈 판): R `0ae1666e` · W `96f8d1e4` · 하네스 `e2d1bb4e`. 하네스는 블록 규약 대상이 아니다(빈 줄 · 함수 정의가 있다).
 
 ### 블록 공통 규약(블록 글자에서 확인한 것 — 하네스 정적 관문 `ST-static-<블록>`과 같은 판정)
 
@@ -114,7 +114,7 @@
 - **SELF-canary**(리뷰 보정 2026-12-16): 하네스 시작 때 하네스 프로세스 env에만 무작위 표지 `HX_T098_CANARY`(`hx-canary-<32 hex>`)를 둔다(변이 모드의 중첩 하네스는 같은 값을 물려받는다). 끝에 이 실행 디렉터리(`run-<ID>` — 변이 모드는 `mut-<ID>`까지) 아래 **모든 파일**(결과 · 사례 설정 · 픽스처 홈 · 함정)에서 그 값을 UTF-8 · UTF-16LE 바이트로 찾는다 — 1개라도 있거나 판독 불가 파일이 있으면 exit 1(값은 출력하지 않는다 · 사례별 노출 검사는 픽스처 홈만 보므로 `ctl\`의 누출은 이 검사가 잡는다).
 - **함수 가림(자식 안)**: `vault`(메모리 kv v2 — metadata · get · list · put `-cas` · 결함 손잡이 · 실물처럼 `token lookup` 응답 `data.id`에 토큰 평문) · `Read-Host`(대본 입력 — 값은 기록하지 않고 프롬프트 · 가림 여부만) · `Set-Clipboard`(빈 값만 · 값이 오면 위반) · `Set-PSDebug` · `Start-Sleep`(자지 않는다) · `Get-ItemProperty` · `Get-ItemPropertyValue`(레지스트리 읽기 모형 — DWORD · QWORD · 문자열 꼴) · `Import-Module` · `Get-Module` · `Get-Command`(`ForEach-Object` Core 스냅인 · `vault` 첫 해석 모형 — app · missing · function) · `Test-Path` · `Get-Content`(설정 파일 모형 · `~/.vault-token`은 실물 픽스처) · `Remove-Item`(Env:만). 쓰기 · 프로세스 · 네트워크 · 전사 명령(`Set-ItemProperty` · `New-Item` · `Set-Content` · `Out-File` · `Tee-Object` · `Start-Transcript` · `Invoke-Expression` · `Start-Process` · `Invoke-WebRequest` · `Get-Clipboard` · `Add-Type` · `curl.exe` · `kubectl` · `tofu` · `vault.exe` …)은 부르면 위반이다. 블록을 돌리기 전에 모의 이름이 모두 함수로 풀리는지 · 실물 `vault` · `kubectl` · `tofu` · `oci` · `gh`가 함정 디렉터리 밖 PATH에 없는지 확인한다(가드).
 - **실물 차단**: 실물 실행 파일 디렉터리를 자식 PATH에서 빼고 맨 앞에 함정 디렉터리(`.cmd` — 불리면 표식 파일 · exit 97)를 둔다 — 사례마다 표식 수 0을 본다.
-- **비밀 · 바늘**: 가짜 값은 실행 중에 만든다(SHA-512 파생 · `MOCK` 표지 · 실측 꼴 그대로 — 파일에 토큰 꼴 리터럴 0). 바늘 = 사례가 심은 값 전부(입력 · kv 모든 판 · 경합 · 변조 값 · root · 틀린 토큰 · 남는 인자 값 등) — 전체 · base64 · SHA-256 hex(대 · 소문자 · 앞 16자) · URL은 호스트 · 토큰 꼴 값은 8자 조각. 노출 검사 면 = 화면(모든 스트림) · 자식 stdout · stderr · 프롬프트 · vault argv · `Set-Clipboard` 값 · `$Error` · 예외 글자 · 사건 · 위반 기록 · 모의 호출 시점 env(`VAULT_TOKEN` · 사례 env 밖) · 블록 뒤 env · 바뀐 전역 · **픽스처 홈 아래 모든 파일**. env 두 면은 부모가 자식을 띄우기 전에 만든 바늘(가짜 값과 그 파생 — `case.json`)로 **자식이 자기 메모리에서** 대조하고 첫 바늘의 길이만 결과에 쓴다(env 값은 파일로 나가지 않는다 · 변이 `mW-envleak`이 이 대조가 살아 있음을 보인다). `ST-detector`가 검출기를 양성(전체 · 조각 · base64 · 해시 · URL · 호스트 · username · root) · 음성(블록 정상 문구 · 꼴 설명) 표본으로 먼저 확인한다.
+- **비밀 · 바늘**: 가짜 값은 실행 중에 만든다(SHA-512 파생 · `MOCK` 표지 · 실측 꼴 그대로 — 파일에 토큰 꼴 리터럴 0). 바늘 = 사례가 심은 값 전부(입력 · kv 모든 판 · 경합 · 변조 값 · root · 틀린 토큰 · 남는 인자 값 등) — 전체 · base64 · SHA-256 hex(대 · 소문자 · 전체 · 앞 8–16자) · SHA-256 digest base64 · URL은 호스트 · 토큰 꼴 값은 8자 조각(**T099 보정 2026-12-17 — 하네스만**: 해시 바늘이 전체 · 앞 16자뿐이던 때는 「해시 앞 8자」 출력이 바늘 밖이었다 — 변이 `mW-print-hash8` · `ST-detector` 양성 셋이 그 구멍을 보인 뒤 T099 하네스와 같은 바늘로 고쳤다 · 블록 R · W는 바이트 그대로). 노출 검사 면 = 화면(모든 스트림) · 자식 stdout · stderr · 프롬프트 · vault argv · `Set-Clipboard` 값 · `$Error` · 예외 글자 · 사건 · 위반 기록 · 모의 호출 시점 env(`VAULT_TOKEN` · 사례 env 밖) · 블록 뒤 env · 바뀐 전역 · **픽스처 홈 아래 모든 파일**. env 두 면은 부모가 자식을 띄우기 전에 만든 바늘(가짜 값과 그 파생 — `case.json`)로 **자식이 자기 메모리에서** 대조하고 첫 바늘의 길이만 결과에 쓴다(env 값은 파일로 나가지 않는다 · 변이 `mW-envleak`이 이 대조가 살아 있음을 보인다). `ST-detector`가 검출기를 양성(전체 · 조각 · base64 · 해시 · URL · 호스트 · username · root · 해시 앞 8자 · 앞 12자 · digest base64 — 뒤 셋은 T099 보정 2026-12-17) · 음성(블록 정상 문구 · 꼴 설명) 표본으로 먼저 확인한다.
 
 ### 공통 사후 조건(모든 런타임 사례)
 
@@ -130,7 +130,7 @@
 
 | 묶음 | 사례 id | 수 | 무엇 |
 |---|---|---|---|
-| ST | `ST-static-R` · `ST-static-W` · `ST-detector` | 3 | 정적 관문 · 구조 · T080 바이트 사본 · 노출 검출기 자기 확인 |
+| ST | `ST-static-R` · `ST-static-W` · `ST-detector` | 3 | 정적 관문 · 구조 · T080 바이트 사본 · 노출 검출기 자기 확인(양성 11 · 음성 1 — T099 보정 2026-12-17로 양성 셋 더함) |
 | CB | `CB-<R\|W>-<갈래>` | 14 | 클립보드 점검 일곱 갈래(`default` · `absent` · `policy-off` · `hist1` · `sync1` · `unreadable` · `qword`) × 둘 — STOP 갈래는 입력 · Vault 0 · W는 Grafana 값 안내 줄 |
 | ML | `ML-<R\|W>-<갈래>` | 12 | 모듈 로깅(`policy` · `winpol` · `eff` · `core` · `cfg` · `escape`) × 둘 — 클립보드 · vault 해석 · 입력 0 |
 | PV | `PV-<R\|W>-<갈래>` | 40 | 창 전제 일곱(`tokfile` · `env` · `env-addr` · `env-other` · `cli` · `cliapp` · `args`) · Vault 도달 · 신원 여덟(`unreach` · `garbage` · `uninit` · `sealed` · `status` · `identity` · `identity-absent` · `identity-ctrl`) · root 토큰 다섯(`empty` · `form` · `glc-at-root` · `lookup` · `notroot`) × 둘 — W의 도달 · 신원 갈래는 값 일곱 뒤 · root 토큰 입력 0 |
@@ -155,6 +155,11 @@
   - 빨강: 하네스 모의의 빈 LIST를 실물 `-format=json` 꼴(stdout `{}` · exit 2 · stderr 0 — 손잡이 `listEmpty` = `json` 기본 · `stderr` 옛 모형 · `jsonErr`)로 바꾸고 `R-18` · `R-18b` · `R-18c` · `R-18d`를 넣은 뒤 고치기 전 블록 R로 `-Only 'ST-static-R,R-*'` = **사례 20/23**(실행 ID ca584e020309) — `R-01` · `R-18` · `R-18b`가 정보 줄 `판독 불가(exit=2 …)`(라이브 ① · ③과 같은 글자)로 빨강 · `R-18c` · `R-18d`는 고치기 전에도 초록(옛 갈래 · fail-closed 갈래).
   - 초록: 블록 R에 빈 LIST 판정(`$listEmpty` — exit 2 · stderr 0 · stdout이 빈 JSON 객체) 한 갈래를 더한 뒤 같은 묶음 23/23(실행 ID 26ece5e9dbe9).
   - **전체 1회**(실행 ID 36144fadf9f8 · `-Only` 없음): **사례 168/168 · 단언 6,560/6,560 · 267.8 s · exit 0** · SELF-home 전후 같음(항목 6) · SELF-canary 0(파일 667) · 묶음별 ST 3 · CB 14 · ML 12 · PV 40 · R 22 · W 29 · WV 26 · SC 19 · ERR 3 — 모두 초록(기존 164 사례 그대로 초록). 돌기 전 · 뒤 sha256 같음(R `2f098ebb` · W `96f8d1e4` · 하네스 `52c817ec`).
+- **T099 보정 2026-12-17(노출 바늘 — 하네스만 · 블록 R · W 바이트 그대로 — 시험 먼저)**:
+  - 빨강: `ST-detector`에 양성 셋(토큰 해시 앞 8자 소문자 · `metrics_url` 해시 앞 12자 대문자 · 토큰 digest base64)과 변이 `mW-print-hash8`(`OK   <키> — 꼴 확인(…)` 줄에 값 SHA-256 앞 8자)을 먼저 넣고 옛 바늘(전체 · 앞 16자)로 돌렸다 = `ST-detector` **0/1**(단언 9/12 — 새 양성 셋을 못 잡음 · 실행 6d5b6c01f72e) · 변이 **SURVIVED**(mut-54ceab0a3405).
+  - 초록: `Build-Needles`의 해시 바늘을 hex 전체 · 앞 8–16자(대 · 소문자) · digest base64로 넓힌 뒤 `ST-detector` · `R-01` · `R-02` · `W-01` · `W-02` **5/5**(단언 180/180 · 57667464cd2e — 거짓 양성 0) · 변이 **KILLED**(mut-ec014e181385 — `W-01` 「노출 0: 화면 — 바늘(길이 8)」).
+  - **전체 1회**(실행 ID 5ad85ee3c8d4 · `-Only` 없음): **사례 168/168 · 단언 6,563/6,563 · 265.3 s · exit 0**(단언 +3 = 검출기 양성 셋) · SELF-home 전후 같음(항목 6) · SELF-canary 0(파일 667) · 묶음별 ST 3 · CB 14 · ML 12 · PV 40 · R 22 · W 29 · WV 26 · SC 19 · ERR 3 — 모두 초록. 돌기 전 · 뒤 sha256 같음(R `2f098ebb` · W `96f8d1e4` · 하네스 `581ed2c5`).
+  - vault 첫 해석 가드의 한계(`vault.cmd` · `vault.bat`)는 이 쌍에서 고치지 않고 §7에 적었다(T099 R · W만 `\vault.exe` 확인 한 줄을 더했다).
 
 ### 변이 시험(스크래치 사본에 한 줄씩 — 하네스가 실제로 잡는지)
 
@@ -181,6 +186,7 @@
   | `mW-cas` | W | `"-cas=0"` → `"-cas=1"` | `W-01`(CAS 거부 · put 꼴) |
   | `mW-argv` | W | 값을 stdin 대신 argv(`token=…`)로 | `W-01`(노출 0: argv · 위반) |
   | `mW-print` | W | 칸 `OK` 줄에 값을 찍는다 | `W-01`(노출 0: 화면) |
+  | **`mW-print-hash8`**(T099 보정 2026-12-17) | W | 칸 `OK` 줄에 값 SHA-256 앞 8자(대문자 16진)를 찍는다 | `W-01`(노출 0: 화면 — 바늘 길이 8 · 옛 바늘로는 SURVIVED) |
   | `mW-clip-after-paste` | W | `$readSecret`의 붙인 직후 클립보드 비움 제거 | `W-01`(보안 입력 → 비움 — 값 일곱 · root 여덟 자리) |
   | `mW-tokclean` | W | `finally`의 `VAULT_TOKEN` 제거 끔 | `W-01`(env 남음) |
   | `mW-tokfile` | W | `~/.vault-token` 가드 끔 | `PV-W-tokfile` |
@@ -210,6 +216,7 @@
   | **`mR-list-empty`**(T099 보정) | R | 빈 LIST 판정(`$listEmpty`) 끔 | `R-18`(→ `판독 불가`) |
 
 - **T099 보정 뒤 변이 1회**(2026-12-16 · 실행 ID 3ecae021bcf7 · 위 전체 1회 36144fadf9f8과 같은 sha256): **변이 45 · KILLED 45 · SURVIVED 0 · INVALID 0** · 346.2 s · exit 0 · 변이 모드 전후 SELF-home 같음 · SELF-canary 0(파일 650) — 기존 44 + `mR-list-empty`.
+- **T099 보정 2026-12-17 뒤 변이 1회**(노출 바늘 · 실행 ID a78e360a8319 · 위 전체 1회 5ad85ee3c8d4와 같은 sha256): **변이 46 · KILLED 46 · SURVIVED 0 · INVALID 0** · 347.9 s · exit 0 · 변이 모드 전후 SELF-home 같음(항목 6) · SELF-canary 0(파일 662) — 45 + `mW-print-hash8`.
 
 ## 7. 라이브에서만 확인되는 것(하네스가 증명하지 못한다)
 
@@ -222,6 +229,7 @@
 | Windows 클립보드 — `Set-Clipboard -Value $null`이 실물 클립보드를 비우는지 · 기기 간 동기화 사용자 값 이름(추론 후보 둘) | R · W 클립보드 점검 · 비움 | 함수 모의 · 레지스트리 모형(이 PC 실측 꼴 — `EnableClipboardHistory` 0 · 동기화 후보 값 없음) | 동기화는 `unverified`로 진행한다 — 창 D 체크리스트가 설정 화면에서 사람 눈으로 본다 · 끝난 뒤 Win+V로 기록이 비었는지 본다 |
 | 운영자 콘솔의 보안 입력 — `Read-Host -AsSecureString`에 붙여 넣기(끝 줄바꿈이 있는 클립보드 · `FlushInputBuffer`) | W 값 일곱 · R · W root 토큰 | 대본 입력(자식은 표준 입력이 닫혀 `FlushInputBuffer`가 예외 — 블록의 `try`가 삼킨다) | 붙인 값 끝의 줄바꿈이 입력을 끝내고 다음 칸이 빈 입력이 되면 `STOP input-empty(<키>)` — 처음부터 다시 · 칸이 밀렸다면 꼴 · duplicate 판정이 멈춘다 |
 | `vault` 첫 해석이 실물 `Application`(winget `vault.exe` — WinGet Links) | R · W 가드 | `Get-Command` 모형(app · missing · function) | T076 W-7 라이브에서 `Application`이었다 · 다르면 `STOP vault-cli-not-application` — 그 정의를 걷어낸 새 창 |
+| **알려진 한계(T099 보정 2026-12-17에 기록 — 블록은 바꾸지 않는다)**: 이 쌍의 가드는 `vault` 첫 해석의 `CommandType` = `Application`만 본다 — PATH 앞쪽의 `vault.cmd` · `vault.bat`도 PATHEXT로 `Application`이 되어 통과하고, 그 스크립트가 root 토큰(`VAULT_TOKEN` env) · 값(W `kv put` stdin)을 받는다 | R · W 가드 | 하네스에 `vault.cmd` 모형 · 사례 없음(T099 하네스만 `cmd` 모형 · `PV-*-clicmd`) | T099 R · W는 같은 자리 바로 뒤에 `Source` 끝 `\vault.exe`(OrdinalIgnoreCase) 확인 한 줄을 더했다(`../t099-blocks/README.md` §1). 이 쌍은 2026-12-16 라이브 1회를 마친 판이라 블록을 그대로 둔다 — 다시 돌릴 때는 창 D에서 블록 전에 `(Get-Command vault).Source`가 `\vault.exe`로 끝나는지 사람이 보고, 블록의 `INFO vault CLI` 줄(`Application ~\…\vault.exe`)을 끝 줄과 함께 컨트롤러에게 붙인다 |
 | pwsh 7.5 관문 · 모듈 로깅 실효 · 정책 — 운영자 창의 실제 판 · 값 | R · W | 관문은 문장 꼴(AST)만 고정 · 정책 · 설정은 모형 | 창이 7.5 미만 · 로깅 켜짐이면 `STOP pwsh-version` · `STOP module-logging` — 창을 고쳐 다시 |
 | `$script:args` 남는 인자 — `pwsh -File <블록> <인자>` | R · W | 하네스는 `& <블록> @인자`로 같은 꼴을 만든다(T076 실측 2026-11-20 · pwsh 7.6.10) | 판이 바뀌어 인자가 다른 자리로 가면 `args` 가드가 비어 보인다 — 실행 꼴이 인자 0이라 영향은 사고 때뿐 |
 | vault CLI 2.1.0이 실행마다 `TMP`에 `gosnowflake-cgo*` 디렉터리(DLL 하나)를 남긴다(T076 무렵 실측 — 비밀 아님) | R · W | 모의 vault는 파일을 만들지 않는다 | 창 D의 `%TEMP%`에 그 디렉터리가 생긴다 — 값과 무관(지워도 된다) |

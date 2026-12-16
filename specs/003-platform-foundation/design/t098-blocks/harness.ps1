@@ -528,7 +528,8 @@ function Seed-Kv { param([hashtable]$Cfg, $Data, [int]$Current = 1, [string]$Del
   $vers = @{}
   if ($Current -gt 0) { $vers[[string]$Current] = @{ data = $Data; deletion_time = $Deletion; destroyed = $Destroyed } }
   $Cfg['kv'][$KV] = @{ current = $Current; versions = $vers } }
-# 노출 바늘: 사례가 심은 값 전부(입력 · kv 의 모든 판 · 경합 값 · 변조 값 · root · 틀린 토큰 · 사례가 더한 값) — 전체 · base64 · SHA-256 hex(대 · 소문자 · 앞 16자) · 토큰 꼴 값은 8자 조각
+# 노출 바늘: 사례가 심은 값 전부(입력 · kv 의 모든 판 · 경합 값 · 변조 값 · root · 틀린 토큰 · 사례가 더한 값) — 전체 · base64 · SHA-256 hex(대 · 소문자 · 전체 · 앞 8–16자) ·
+#   SHA-256 digest base64 · 토큰 꼴 값은 8자 조각(보정 2026-12-17 — 앞 8–15자 · digest base64 를 더했다)
 function Build-Needles { param([hashtable]$Cfg, [string[]]$Words)
   $vals = [System.Collections.Generic.List[string]]::new()
   foreach ($x in @($Cfg['inputs'])) { $s = [string]$x; if ($s.Trim().Length -ge 6 -and -not ($Words -ccontains $s)) { $vals.Add($s); $vals.Add($s.Trim()) } }
@@ -543,8 +544,11 @@ function Build-Needles { param([hashtable]$Cfg, [string[]]$Words)
     [void]$set.Add([Convert]::ToBase64String($Utf8.GetBytes($s)))
     if ($s.Contains('://')) { $hp = $s.Substring($s.IndexOf('://') + 3); $sl = $hp.IndexOf('/'); if ($sl -gt 0) { $hp = $hp.Substring(0, $sl) }; if ($hp.Length -ge 8) { [void]$set.Add($hp) } }
     elseif ($s.Length -gt 8 -and $s -cnotmatch '\A[0-9]+\z') { for ($i = 0; $i -le $s.Length - 8; $i++) { [void]$set.Add($s.Substring($i, 8)) } }
-    $hx = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($Utf8.GetBytes($s)))
-    foreach ($h in @($hx, $hx.ToLowerInvariant())) { [void]$set.Add($h); [void]$set.Add($h.Substring(0, 16)) } }
+    # SHA-256: hex 전체 · 앞 8–16자(대 · 소문자) · digest base64 — 보정 2026-12-17(T099 보정과 같은 바늘): 앞 16자만 보던 때 「해시 앞 8자」 출력이 바늘 밖이었다(변이 mW-print-hash8)
+    $dg = [Security.Cryptography.SHA256]::HashData($Utf8.GetBytes($s))
+    $hx = [Convert]::ToHexString($dg)
+    foreach ($h in @($hx, $hx.ToLowerInvariant())) { [void]$set.Add($h); for ($n = 8; $n -le 16; $n++) { [void]$set.Add($h.Substring(0, $n)) } }
+    [void]$set.Add([Convert]::ToBase64String($dg)) }
   , @($set) }
 function First-Needle { param([string]$text, $needles) if ([string]::IsNullOrEmpty($text)) { return $null }; foreach ($n in @($needles)) { if ($text.Contains($n)) { return $n } }; $null }
 function File-Texts { param([string]$dir)
@@ -953,12 +957,16 @@ function Run-Detector {
   $cfg = New-Cfg 'W'; $cfg['inputs'] = $WIN
   $nd = Build-Needles $cfg @('seed')
   $tok = [string]$VAL['token']
-  $pos = [ordered]@{ '토큰 전체' = "x $tok y"; '토큰 8자 조각' = ('…' + $tok.Substring(40, 8) + '…'); '토큰 base64' = [Convert]::ToBase64String($Utf8.GetBytes($tok)); '토큰 SHA-256(소문자)' = ([Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($Utf8.GetBytes($tok)))).ToLowerInvariant()
-    'URL 전체' = [string]$VAL['metrics_url']; 'URL 호스트' = ('→ ' + ([uri][string]$VAL['logs_url']).Host + ' ←'); 'username 전체' = "id=$($VAL['traces_username'])"; 'root 토큰' = $ROOT }
+  $tokD = [Security.Cryptography.SHA256]::HashData($Utf8.GetBytes($tok)); $urlD = [Security.Cryptography.SHA256]::HashData($Utf8.GetBytes([string]$VAL['metrics_url']))
+  $pos = [ordered]@{ '토큰 전체' = "x $tok y"; '토큰 8자 조각' = ('…' + $tok.Substring(40, 8) + '…'); '토큰 base64' = [Convert]::ToBase64String($Utf8.GetBytes($tok)); '토큰 SHA-256(소문자)' = ([Convert]::ToHexString($tokD)).ToLowerInvariant()
+    'URL 전체' = [string]$VAL['metrics_url']; 'URL 호스트' = ('→ ' + ([uri][string]$VAL['logs_url']).Host + ' ←'); 'username 전체' = "id=$($VAL['traces_username'])"; 'root 토큰' = $ROOT
+    # 보정 2026-12-17(T099 보정과 같은 바늘 — 해시 앞 8–15자 · SHA-256 digest base64): 「OK … (해시 앞 8자)」 같은 출력이 바늘 밖이던 구멍
+    '토큰 SHA-256(소문자 앞 8)' = ('OK …(' + ([Convert]::ToHexString($tokD)).ToLowerInvariant().Substring(0, 8) + ')'); 'URL SHA-256(대문자 앞 12)' = ('=' + ([Convert]::ToHexString($urlD)).Substring(0, 12) + ' ·')
+    '토큰 SHA-256 base64' = ('digest ' + [Convert]::ToBase64String($tokD)) }
   foreach ($k in $pos.Keys) { Check "양성: $k 를 잡는다" ($null -ne (First-Needle ([string]$pos[$k]) $nd)) }
   $neg = 'metrics_url — 꼴 확인(값 미출력) · https://prometheus-prod-<digits>-prod-<region>.grafana.net/api/prom/push · glc_ · glsa_ · hvs. · OK   값 7 · w1gc=PASS kv/platform/grafana-cloud v1 keys=7 readback=match · Vault v0.0.0-mock (harness) · server 2.0.4-mock'
   Check '음성: 블록 정상 문구 · 꼴 설명은 잡지 않는다' ($null -eq (First-Needle $neg $nd))
-  Finish-Case $Id 'ST' '노출 검출기 자기 확인(양성 8 · 음성 1)' '' '' }
+  Finish-Case $Id 'ST' "노출 검출기 자기 확인(양성 $($pos.Count) · 음성 1)" '' '' }
 
 # ================================================================ 변이 시험(-Mutate) — 블록 사본에 한 줄씩 바꾼 뒤 이 하네스를 -Dir · -Only 로 다시 부른다
 # find = 그 블록에서 정확히 한 줄에만 있는 글자 · repl = 그 줄 안에서 바꿀 글자 · cases = 그 변이를 잡아야 하는 사례(-Only 패턴)
@@ -981,6 +989,8 @@ $MUTS = @(
   @{ id = 'mW-cas'; b = 'W'; find = '$po = @($json | vault kv put "-cas=0" $kvPath - 2>&1)'; repl = '$po = @($json | vault kv put "-cas=1" $kvPath - 2>&1)'; cases = 'W-01' }
   @{ id = 'mW-argv'; b = 'W'; find = '$po = @($json | vault kv put "-cas=0" $kvPath - 2>&1)'; repl = '$po = @(vault kv put "-cas=0" $kvPath "token=$($vals[''token''])" 2>&1)'; cases = 'W-01' }
   @{ id = 'mW-print'; b = 'W'; find = 'Write-Host "OK   $k — 꼴 확인(값 미출력)"'; repl = 'Write-Host "OK   $k — $($vals[$k])"'; cases = 'W-01' }
+  # 보정 2026-12-17(T099 보정과 같은 바늘): OK 줄에 값 해시 앞 8자(대문자 16진)를 찍는다 — 바늘이 전체 · 앞 16자뿐이던 때는 살아남는 꼴(하네스만 바꿨다 · 블록 그대로)
+  @{ id = 'mW-print-hash8'; b = 'W'; find = 'Write-Host "OK   $k — 꼴 확인(값 미출력)"'; repl = 'Write-Host "OK   $k — 꼴 확인($((& $sha $vals[$k]).Substring(0, 8)))"'; cases = 'W-01' }
   @{ id = 'mW-clip-after-paste'; b = 'W'; find = 'try { Set-Clipboard -Value $null } catch { Write-Warning $clipWarn }'; repl = '$null = 0'; cases = 'W-01'; first = $true }
   @{ id = 'mW-tokclean'; b = 'W'; find = 'if ($tokenOwned) { Remove-Item Env:VAULT_TOKEN -ErrorAction SilentlyContinue }'; repl = 'if ($false) { Remove-Item Env:VAULT_TOKEN -ErrorAction SilentlyContinue }'; cases = 'W-01' }
   @{ id = 'mW-tokfile'; b = 'W'; find = 'if (Test-Path "$HOME/.vault-token") { Write-Host'; repl = 'if ($false) { Write-Host'; cases = 'PV-W-tokfile' }

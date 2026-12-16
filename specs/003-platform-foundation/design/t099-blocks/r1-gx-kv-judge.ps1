@@ -10,6 +10,8 @@
   #   정규화만 tests/scripts/grafana-config.tests.ps1 Get-EsoPlatformAcl 과 같다)하고 줄 전체를 Ordinal 로 본다: 모든 줄이 한 줄 규칙 꼴(path "<경로>" { capabilities = [...] } ·
   #   경로 = 영숫자 · _ · . · / · - 와 끝 * 하나 — 주석 · 이스케이프 · ${ 보간 · {{ 템플릿 · 여러 줄 꼴 · JSON 꼴은 꼴 밖 · 리뷰 보정 2026-12-16) · deny 두 줄이 각각 정확히 한 번 ·
   #   grafana-cloud 가 든 그 밖 줄 0(정확 경로 · 더 긴 glob 은 deny 를 덮는다) — 아니면 STOP deny-missing(정책 없음 포함) · 조회 · 해석 실패 = STOP read-error(policy)
+  #   ①′ 내장 default 정책(보정 2026-12-17 — ESO 토큰에도 붙는다 · ① 이 ok 일 때만 · 경로를 읽기 전): vault read -format=json sys/policies/acl/default 의 줄에 grafana-cloud(대소문자 무시) ·
+  #   역슬래시 · kv 로 시작하는 경로의 {{ 가 하나라도 있으면 STOP default-policy · 조회 · 해석 실패(없음 포함 — 지울 수 없는 내장 정책) = STOP read-error(default-policy)
   #   ② 경로마다 따로: kv metadata get → 없음 = absent · 현재 판이 지워졌거나 파기됐거나 v0 = dead(version=n) · 살아 있으면 kv get → 키 이름만(값은 바로 버린다 · 해시도 만들지 않는다) —
   #   키 셋이 정확히 그 하나(iac = token · alerting = discord_webhook_url)면 present · 다르면 present-unexpected · 조회 오류 = read-error(metadata | kv-get) — 한 경로가 멈춰도 다른 경로를 판정한다
   # 끝 줄(마지막 출력): r1gx=iac=<absent | present(keys=token, version=<n>)> alerting=<absent | present(keys=discord_webhook_url, version=<n>)> |
@@ -24,7 +26,7 @@
   # 원칙: 값 · 해시 · 토큰은 화면 · argv · 파일 · 클립보드 · 전사에 0 · 정책 글자도 내지 않는다(줄 수 · 판정만) · 출력은 Write-Host/Write-Warning 뿐 · 응답 문자열은 제어 문자를 ? 로 바꿔 낸다 ·
   #   fail-closed · 모듈 로깅 4키 가드 + 실효 확인이 첫 단계 · 클립보드 점검이 root 토큰 정지점 · Vault 호출보다 먼저 · finally 가 env(VAULT_TOKEN 부터) · 변수 · 클립보드 · $Error(이 실행분)를
   #   정리한 뒤 끝 줄 갈래로 가른 창 종료 체크리스트(다음 안내)와 끝 줄을 낸다
-  # 모의 하네스: pwsh -NoProfile -File <저장소>\specs\003-platform-foundation\design\t099-blocks\harness.ps1 -Work <스크래치> -Only 'ST-static-R,R-*,DN-R-*,CB-R-*,ML-R-*,PV-R-*,ERR-R*'
+  # 모의 하네스: pwsh -NoProfile -File <저장소>\specs\003-platform-foundation\design\t099-blocks\harness.ps1 -Work <스크래치> -Only 'ST-static-R,R-*,DN-R-*,DF-R-*,CB-R-*,ML-R-*,PV-R-*,ERR-R*'
   Set-PSDebug -Off
   $ErrorActionPreference = 'Stop'
   $WarningPreference = 'Continue'
@@ -36,6 +38,7 @@
   $vaultAddr = 'http://127.0.0.1:18200'
   $clusterName = 'vault-cluster-d3b29227'
   $policyPath = 'sys/policies/acl/eso-platform'
+  $defaultPath = 'sys/policies/acl/default'
   $paths = [ordered]@{ iac = 'kv/platform/grafana-cloud/iac'; alerting = 'kv/platform/grafana-cloud/alerting' }
   $keyOf = [ordered]@{ iac = 'token'; alerting = 'discord_webhook_url' }
   $denyLines = @('path "kv/data/platform/grafana-cloud/*" { capabilities = ["deny"] }', 'path "kv/metadata/platform/grafana-cloud/*" { capabilities = ["deny"] }')
@@ -187,6 +190,30 @@
       $other = @($ls | Where-Object { $_.Contains('grafana-cloud') -and -not (& $has $denyLines $_) }).Count
       if ($nForm -gt 0 -or $miss.Count -gt 0 -or $other -gt 0) { return [pscustomobject]@{ kind = 'missing'; why = "한 줄 규칙 꼴이 아닌 줄 ${nForm}개 · deny 두 줄 중 정확히 한 번이 아닌 줄: $(if ($miss.Count) { $miss -join ' · ' } else { '없음' }) · grafana-cloud 를 덮을 수 있는 그 밖 줄 ${other}개(정책 줄 $($ls.Count)개 — 정책 글자 미출력)" } }
       [pscustomobject]@{ kind = 'ok'; why = "정책 줄 $($ls.Count)개 · 모두 한 줄 규칙 꼴 · deny 두 줄(data · metadata) 각 한 번 · grafana-cloud 를 덮을 수 있는 그 밖 줄 0" } }
+    # 내장 default 정책 판정(보정 2026-12-17 — 블록 README §7 열린 질문 해소 · 정책 글자만 — 값 아님 · 글자는 내지 않는다): ok | bad | error(조회 · 해석 실패).
+    #   ESO 토큰(역할 eso-platform · infra/vault/roles.tf token_no_default_policy 없음)에는 default 정책도 붙는다. Vault 는 토큰의 정책을 ACL 하나로 합치고 다른 패턴끼리는 우선순위가 가장 높은 것
+    #   하나만 쓴다 — default 의 정확 경로 · 접두가 더 긴 glob 이 eso-platform 의 grafana-cloud/* deny 를 이긴다. 그래서 default 글자의 줄마다 ① grafana-cloud(대소문자 무시) ② 역슬래시(HCL 이스케이프가
+    #   글자를 숨긴다) ③ kv 로 시작하는 경로 문자열 안의 {{(요청 때 펼쳐지는 템플릿)를 세어 하나라도 있으면 bad. 기본 default 글자(주석 · identity/entity/id/{{identity.entity.id}} 같은 identity
+    #   템플릿 · cubbyhole · sys/… 규칙)는 ok. default 는 지울 수 없는 내장 정책이라 없음(No value found)도 조회 오류다 · 블록 R · W 가 같은 글자다(하네스가 sha256 으로 대조한다)
+    $defaultState = {
+      $o = @(vault read "-format=json" $defaultPath 2>&1)
+      $rc = $LASTEXITCODE
+      $global:LASTEXITCODE = 0
+      $errs = @($o | Where-Object { $_ -is [System.Management.Automation.ErrorRecord] })
+      $outs = @($o | Where-Object { $_ -isnot [System.Management.Automation.ErrorRecord] })
+      $o = $null
+      if ($rc -ne 0) { return [pscustomobject]@{ kind = 'error'; why = "default 정책 조회 exit=$rc · $(& $firstErr $errs)" } }
+      $pt = & $prop (& $prop (& $parseJson $outs) 'data') 'policy'
+      $outs = $null
+      if ($pt -isnot [string]) { return [pscustomobject]@{ kind = 'error'; why = 'default 정책 응답의 data.policy 가 문자열이 아니다(해석 불가)' } }
+      $ls = @($pt -split "`r?`n")
+      $pt = $null
+      $nAll = @($ls | Where-Object { $_.Trim().Length -gt 0 }).Count
+      $nGc = @($ls | Where-Object { $_.IndexOf('grafana-cloud', [StringComparison]::OrdinalIgnoreCase) -ge 0 }).Count
+      $nBs = @($ls | Where-Object { $_.Contains('\') }).Count
+      $nTpl = @($ls | Where-Object { $_ -cmatch '(?i)"/?kv[^"]*\{\{' }).Count
+      if ($nGc -gt 0 -or $nBs -gt 0 -or $nTpl -gt 0) { return [pscustomobject]@{ kind = 'bad'; why = "grafana-cloud 가 든 줄 ${nGc}개 · 역슬래시가 든 줄 ${nBs}개 · kv 경로 템플릿({{)이 든 줄 ${nTpl}개(정책 줄 ${nAll}개 — 정책 글자 미출력)" } }
+      [pscustomobject]@{ kind = 'ok'; why = "정책 줄 ${nAll}개 · grafana-cloud 0 · 역슬래시 0 · kv 경로 템플릿 0" } }
     # ---------- 0) 창 전제 — 모듈 로깅 4키 가드 + 실효 확인이 첫 단계(ConvertFrom-Json 보다 먼저 · t075 KB-2 · KB2-1 그대로) ----------
     $stage = 'module-logging'
     if ($PSVersionTable.PSVersion.Major -lt 7 -or ($PSVersionTable.PSVersion.Major -eq 7 -and $PSVersionTable.PSVersion.Minor -lt 5)) {
@@ -229,6 +256,8 @@
     $vcs = @(Get-Command vault -ErrorAction SilentlyContinue)
     if ($vcs.Count -eq 0) { Write-Host 'STOP vault CLI 를 찾을 수 없다(PATH) — 설치 · PATH 확인(아무것도 묻지 않았다)'; $end = 'r1gx=STOP vault-cli-missing'; return }
     if (-not (& $eq ([string]$vcs[0].CommandType) 'Application')) { Write-Host "STOP vault 의 첫 해석이 실행 파일(Application)이 아니다($(& $clean ([string]$vcs[0].CommandType))) — 같은 이름의 함수 · 별칭이 가리면 root 토큰이 그쪽으로 간다. 그 정의를 걷어낸 새 창에서 다시(아무것도 묻지 않았다)"; $end = 'r1gx=STOP vault-cli-not-application'; return }
+    # 보정 2026-12-17(위 두 줄은 T098 사본 그대로 · 이 한 줄만 더했다): PATH 앞쪽의 vault.cmd · vault.bat 도 Application 으로 풀린다 — 첫 해석의 파일이 vault.exe 여야 한다
+    if (-not ([string]$vcs[0].Source).EndsWith('\vault.exe', [StringComparison]::OrdinalIgnoreCase)) { Write-Host "STOP vault 의 첫 해석이 vault.exe 가 아니다($(& $clean (& $tilde $vcs[0].Source))) — PATH 앞쪽의 같은 이름 스크립트(vault.cmd · vault.bat 등)가 먼저 풀리면 root 토큰이 그 스크립트로 간다. 그 파일을 걷어내거나 PATH 를 고친 새 창에서 다시(아무것도 묻지 않았다)"; $end = 'r1gx=STOP vault-cli-not-application'; return }
     $ver = @(vault version 2>$null)
     $global:LASTEXITCODE = 0
     $verLine = '(버전 출력 없음)'
@@ -278,6 +307,11 @@
     if (& $eq $dz.kind 'error') { Write-Host "STOP $policyPath — $($dz.why) · 재시도하지 않는다(경로를 읽지 않았다 · 사람이 보고 다시 돌린다)"; $end = 'r1gx=STOP read-error(policy)'; return }
     if (-not (& $eq $dz.kind 'ok')) { Write-Host "STOP eso-platform 의 grafana-cloud deny 가 없거나 바뀌었다 — $($dz.why). infra/vault 를 plan → 검토 → apply 하고 정책을 되읽은 뒤 다시(infra/grafana/README.md 「운영자 준비물」 3 · 경로를 읽지 않았다)"; $end = 'r1gx=STOP deny-missing'; return }
     Write-Host "OK   deny 확인 — eso-platform: $($dz.why)"
+    # 내장 default 정책(보정 2026-12-17 — eso-platform 확인 뒤 · 경로를 읽기 전): ESO 토큰에도 붙는 정책이 grafana-cloud deny 를 덮을 수 없어야 한다(정책 글자 미출력)
+    $df = & $defaultState
+    if (& $eq $df.kind 'error') { Write-Host "STOP $defaultPath — $($df.why) · 재시도하지 않는다(경로를 읽지 않았다 · 사람이 보고 다시 돌린다)"; $end = 'r1gx=STOP read-error(default-policy)'; return }
+    if (-not (& $eq $df.kind 'ok')) { Write-Host "STOP 내장 default 정책에 eso-platform 의 grafana-cloud deny 를 덮을 수 있는 줄이 있다 — $($df.why). default 는 ESO 토큰에도 붙는다 — vault policy read default 출력(정책 글자 · 비밀 아님)을 사람 눈으로 보고 컨트롤러에게(경로를 읽지 않았다 · 저장소는 default 를 관리하지 않는다)"; $end = 'r1gx=STOP default-policy'; return }
+    Write-Host "OK   default 정책 확인 — $($df.why)"
     # ---------- 5) 판정(경로마다 따로 · 읽기 전용 — 키 이름만 · 한 경로가 멈춰도 다른 경로를 판정한다) ----------
     $stage = 'judge'
     $res = [ordered]@{}
@@ -299,7 +333,7 @@
   finally {
     if ($tokenOwned) { Remove-Item Env:VAULT_TOKEN -ErrorAction SilentlyContinue }
     if ($addrOwned) { Remove-Item Env:VAULT_ADDR -ErrorAction SilentlyContinue }
-    Remove-Variable tok, tl, pol, st, so, s, r, k, res, dz, pre, bad, ver, verLine, cn -ErrorAction SilentlyContinue
+    Remove-Variable tok, tl, pol, st, so, s, r, k, res, dz, df, pre, bad, ver, verLine, cn -ErrorAction SilentlyContinue
     try { Set-Clipboard -Value $null } catch { Write-Warning $clipWarn }
     try { while ($Error.Count -gt 0 -and -not [object]::ReferenceEquals($Error[0], $errTop)) { $Error.RemoveAt(0) } } catch { }
     if (Test-Path "$HOME/.vault-token") { Write-Warning '~/.vault-token 이 생겼다 — 즉시 지우고 원인 확인' }

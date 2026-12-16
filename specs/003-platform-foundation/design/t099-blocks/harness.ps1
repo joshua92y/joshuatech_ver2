@@ -6,8 +6,10 @@ param([string]$Work = '', [string]$Only = '', [string]$Show = '', [string]$Dir =
 #   ② 정책 되읽기 모의: vault read -format=json sys/policies/acl/eso-platform → data.policy = infra/vault/policies.tf 의 eso-platform heredoc 을 <<-EOT 처럼 들여쓰기를 걷은 글자
 #      (사례가 변형을 준다 — deny 없음 · 한 줄 없음 · 바뀜 · 덮는 줄 · 여러 줄 꼴 · 공백 변형 · 정책 없음 · 403 · 해석 불가 ·
 #      리뷰 보정 2026-12-16: 한 줄 규칙 꼴 밖 — 블록 주석 · 이스케이프 · # 주석 · ${ 보간 · {{ 템플릿 · 줄 머리 · 꼬리 주석)
-#   ③ 차례: W = 가드 → 도달 · 신원 → root → deny 확인 → 경로별 판정 → 값 둘 → 대조 → seed → 경로마다 put · 되읽기. 사례마다 「deny 확인이 경로 판정 · 값 입력보다 먼저」 ·
-#      「첫 값 입력 → seed 정지점(없으면 끝) 사이 Vault 호출 0」 · 「vault argv 의 kv · sys 경로 = 두 경로 · 정책 경로만(옆 경로 kv/platform/grafana-cloud 0 · LIST 0)」 ·
+#   ②′ 보정 2026-12-17: 내장 default 정책 되읽기 모의(sys/policies/acl/default — 기본 글자 $POL_DEFAULT · DF 묶음) · vault 첫 해석 vault.cmd 모형(PV clicmd) ·
+#      W 값 프롬프트 글자($PROMPT_HEAD · $PROMPT_NEED) · 정규식 글자 셋 고정 사례(W-V-tok-underscore · -hook-id-letter · -hook-host-dot) · 바늘 = 해시 앞 8–16자 · digest base64
+#   ③ 차례: W = 가드 → 도달 · 신원 → root → deny 확인(eso-platform → default) → 경로별 판정 → 값 둘 → 대조 → seed → 경로마다 put · 되읽기. 사례마다 「deny 확인이 경로 판정 · 값 입력보다 먼저」 ·
+#      「첫 값 입력 → seed 정지점(없으면 끝) 사이 Vault 호출 0」 · 「vault argv 의 kv · sys 경로 = 두 경로 · 정책 경로 둘만(옆 경로 kv/platform/grafana-cloud 0 · LIST 0)」 ·
 #      「끝 줄 바로 위 = 창 종료 체크리스트 · 끝 줄 갈래에 맞는 『다음』」을 본다.
 #   자식 env = 허용 목록으로 새로 만든다: 부모 값을 옮기는 시스템 이름(SystemRoot · windir · SystemDrive · ComSpec · PATHEXT · OS · NUMBER_OF_PROCESSORS · PROCESSOR_*) +
 #   HOME · USERPROFILE · HOMEDRIVE · HOMEPATH · APPDATA · LOCALAPPDATA · TEMP · TMP · OneDrive* = 사례 픽스처(<Work>\run-<실행 ID>\<사례>\home) 아래 · PATH = 함정 디렉터리(.cmd) +
@@ -39,6 +41,7 @@ if ($Child) {
   $global:HxCaseEnv = @(@($HxC['env'].Keys) | ForEach-Object { [string]$_ })
   $global:HxAddr = 'http://127.0.0.1:18200'
   $global:HxPolicyPath = 'sys/policies/acl/eso-platform'
+  $global:HxDefaultPath = 'sys/policies/acl/default'
   $global:HxPolicyPaths = @('HKLM:\SOFTWARE\Policies\Microsoft\PowerShellCore\ModuleLogging', 'HKCU:\SOFTWARE\Policies\Microsoft\PowerShellCore\ModuleLogging',
     'HKLM:\SOFTWARE\Policies\Microsoft\Windows\PowerShell\ModuleLogging', 'HKCU:\SOFTWARE\Policies\Microsoft\Windows\PowerShell\ModuleLogging')
   $global:HxRegPol = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\System'
@@ -120,23 +123,25 @@ if ($Child) {
     $global:LASTEXITCODE = 0
     # 실물처럼 data.id 에 토큰 평문이 들어 있다 — 블록이 응답을 출력하면 노출 검사가 잡는다
     HxJson ([ordered]@{ request_id = 'mock-req'; data = [ordered]@{ accessor = 'mock-accessor'; id = [string]$env:VAULT_TOKEN; policies = @($global:HxC['policies']); ttl = 0 } }) }
-  # 정책 되읽기(vault read -format=json sys/policies/acl/eso-platform — 실물 sys/policies/acl/:name 응답의 data.name · data.policy 꼴) · policyMode = ok | absent | err | garbage | notString
+  # 정책 되읽기(vault read -format=json sys/policies/acl/<이름> — eso-platform · default 둘만 · 실물 sys/policies/acl/:name 응답의 data.name · data.policy 꼴)
+  #   eso-platform = policyMode · policyText / default(보정 2026-12-17) = defaultMode · defaultText — 모드 = ok | absent | err | garbage | notString
   function global:HxPolicyRead { param($rest)
     $p = HxSplit $rest
     $path = [string]$p['path']
     HxEv "vault:policy-read:$path"
     if (HxSEq $global:HxF['throw'] 'policy') { throw '하네스 모의: 예상 밖 예외(vault read 정책 — ERR 사례)' }
-    if (-not (HxHasFlag $p['flags'] '-format=json') -or @($p['flags']).Count -ne 1 -or @($p['trailing']).Count -gt 0 -or -not (HxSEq $path $global:HxPolicyPath)) { HxBad "vault read 인자 꼴(-format=json $($global:HxPolicyPath) 만): $(@($rest) -join ' ')"; $global:LASTEXITCODE = 1; return }
+    $isDef = HxSEq $path $global:HxDefaultPath
+    if (-not (HxHasFlag $p['flags'] '-format=json') -or @($p['flags']).Count -ne 1 -or @($p['trailing']).Count -gt 0 -or -not ((HxSEq $path $global:HxPolicyPath) -or $isDef)) { HxBad "vault read 인자 꼴(-format=json $($global:HxPolicyPath) · $($global:HxDefaultPath) 만): $(@($rest) -join ' ')"; $global:LASTEXITCODE = 1; return }
     if (HxNeedAuth) { $global:LASTEXITCODE = 2; return }
-    $mode = [string]$global:HxC['policyMode']
+    $mode = [string]$global:HxC['policyMode']; $pv = [string]$global:HxC['policyText']; $pname = 'eso-platform'
+    if ($isDef) { $mode = [string]$global:HxC['defaultMode']; $pv = [string]$global:HxC['defaultText']; $pname = 'default' }
     if (HxSEq $mode 'err') { HxStderr @("Error reading ${path}: Error making API request.", '', "URL: GET $($global:HxAddr)/v1/$path", 'Code: 403. Errors:', '', '* permission denied'); $global:LASTEXITCODE = 2; return }
     if (HxSEq $mode 'absent') { HxStderr @("No value found at $path"); $global:LASTEXITCODE = 2; return }
     if (HxSEq $mode 'garbage') { $global:LASTEXITCODE = 0; return 'not-json-at-all {' }
-    $pv = [string]$global:HxC['policyText']
     # 문자열 아닌 꼴 = JSON 객체(한 원소 배열은 PowerShell 출력이 펼쳐 문자열이 되므로 쓰지 않는다)
     if (HxSEq $mode 'notString') { $pv = [ordered]@{ rules = 'mock-policy-not-a-string' } }
     $global:LASTEXITCODE = 0
-    HxJson ([ordered]@{ request_id = 'mock-req'; lease_id = ''; lease_duration = 0; renewable = $false; data = [ordered]@{ name = 'eso-platform'; policy = $pv }; warnings = $null }) }
+    HxJson ([ordered]@{ request_id = 'mock-req'; lease_id = ''; lease_duration = 0; renewable = $false; data = [ordered]@{ name = $pname; policy = $pv }; warnings = $null }) }
   function global:HxMetaGet { param($rest)
     $p = HxSplit $rest
     $path = [string]$p['path']
@@ -328,6 +333,8 @@ if ($Child) {
       $mode = [string]$global:HxC['vaultCmd']
       if (HxSEq $mode 'missing') { return }
       if (HxSEq $mode 'function') { return [pscustomobject]@{ Name = 'vault'; CommandType = 'Function'; Source = '' } }
+      # 보정 2026-12-17: PATH 앞쪽의 vault.cmd — 첫 해석이 Application 이지만 vault.exe 가 아니다(실물 Get-Command 는 PATHEXT 로 .cmd · .bat 도 Application 으로 푼다)
+      if (HxSEq $mode 'cmd') { return [pscustomobject]@{ Name = 'vault.cmd'; CommandType = 'Application'; Source = (Join-Path $HOME 'bin\vault.cmd') } }
       return [pscustomobject]@{ Name = 'vault.exe'; CommandType = 'Application'; Source = (Join-Path $HOME 'AppData\Local\Microsoft\WinGet\Links\vault.exe') } }
     Microsoft.PowerShell.Core\Get-Command @PSBoundParameters }
   function global:HxCfgScope { param([string]$q) if ($q.StartsWith($PSHOME, [StringComparison]::OrdinalIgnoreCase)) { 'system' } else { 'user' } }
@@ -454,12 +461,19 @@ $KA = $PATHS['alerting']
 $SIBLING = 'kv/platform/grafana-cloud'
 $CLUSTER = 'vault-cluster-d3b29227'
 $POLICY_PATH = 'sys/policies/acl/eso-platform'
+# 내장 default 정책(보정 2026-12-17 — README §7 열린 질문 해소): ESO 토큰에도 붙는다(roles.tf token_no_default_policy 없음) — 블록이 eso-platform 다음에 같은 꼴로 되읽는다
+$DEFAULT_PATH = 'sys/policies/acl/default'
 # deny 확인의 줄 꼴(리뷰 보정 2026-12-16 — 정규화 뒤 줄 전체 · 대소문자 구분 · 블록 $denyState 와 독립으로 들고 있는 기대 · README §1 과 같은 글자):
 #   Get-EsoPlatformAcl(tests/scripts/grafana-config.tests.ps1 403줄)의 한 줄 규칙 문법 + 경로 글자 허용 목록(영숫자 · _ · . · / · - 와 끝 * 하나).
 #   꼴 밖 = 주석(# · // · /* */) · 역슬래시(HCL 이스케이프 — grafana-cloud 글자를 숨긴다) · $ { }(HCL1 ${…} 보간은 따옴표 · 줄바꿈을 삼켜 뒤 줄을 경로 글자로 만들고 ·
 #   {{…}} 는 요청 때 펼쳐지는 정책 템플릿) · + 세그먼트 · 가운데 * · ** · 공백. 꼴 안의 줄만 HCL1 이 줄마다 규칙 하나로 읽는다.
 $RULE_FORM = '\Apath "[A-Za-z0-9_./-]+\*?" \{ capabilities = \["[a-z]+"(?:, "[a-z]+")*\] \}\z'
-$R_ABSENT ='r1gx=iac=absent alerting=absent'
+# W 값 프롬프트(보정 2026-12-17 — 그 칸에 무엇을 붙이는지 프롬프트가 말한다): 머리 = 키 이름 + 무엇 · 조각 = 와야 하는 것 · 아닌 것 · 경로(README §2 「값 프롬프트」와 같은 글자)
+$PROMPT_HEAD = [ordered]@{ token = 'token — Grafana 스택 서비스 계정 토큰'; discord_webhook_url = 'discord_webhook_url — Discord 채널 webhook URL' }
+$PROMPT_NEED = [ordered]@{
+  token = @('역할 Admin', 'glsa_ 로 시작', 'Viewer 계정 joshuatech-grafana-viewer 의 토큰이 아니다', 'Vault root 토큰이 아니다', ('→ ' + $PATHS['iac'] + '('))
+  discord_webhook_url = @('https://discord.com/api/webhooks/ 로 시작', ('→ ' + $PATHS['alerting'] + '(')) }
+$R_ABSENT = 'r1gx=iac=absent alerting=absent'
 $R_PRESENT11 = 'r1gx=iac=present(keys=token, version=1) alerting=present(keys=discord_webhook_url, version=1)'
 $W_PASS = 'w1gx=PASS iac=seeded(v1) alerting=seeded(v1) readback=match'
 $W_SKIP11 = 'w1gx=SKIP iac=present-same(version=1) alerting=present-same(version=1)'
@@ -560,6 +574,111 @@ $DN_TEXT = [ordered]@{
   order = (Pol ([string[]]@($POL_LINES[($POL_LINES.Count - 1)..0]))) }
 foreach ($fk in $DN_FORM.Keys) { $DN_TEXT[$fk] = $DN_FORM[$fk] }
 
+# ---------------------------------------------------------------- 내장 default 정책 글자(보정 2026-12-17 — 모의 기본값 · DF 묶음의 바탕)
+#   Vault 소스 vault/policy_store.go 의 defaultPolicy 상수를 기억으로 옮긴 꼴이다(이 빌드에서 소스 · 실물을 다시 읽지 않았다 — 실물 글자는 README §7 라이브 확인 항목).
+#   들어 있는 것: # 주석 · 여러 줄 HCL 규칙 · identity/entity/id/{{identity.entity.id}} · identity/entity/name/{{identity.entity.name}} 템플릿 · cubbyhole/* · sys/… · identity/oidc/provider/+/authorize.
+#   블록은 이 글자를 통과시켜야 한다(grafana-cloud 0 · 역슬래시 0 · kv 로 시작하는 경로의 {{ 0).
+$POL_DEFAULT = @'
+
+# Allow tokens to look up their own properties
+path "auth/token/lookup-self" {
+    capabilities = ["read"]
+}
+
+# Allow tokens to renew themselves
+path "auth/token/renew-self" {
+    capabilities = ["update"]
+}
+
+# Allow tokens to revoke themselves
+path "auth/token/revoke-self" {
+    capabilities = ["update"]
+}
+
+# Allow a token to look up its own capabilities on a path
+path "sys/capabilities-self" {
+    capabilities = ["update"]
+}
+
+# Allow a token to look up its own entity by id or name
+path "identity/entity/id/{{identity.entity.id}}" {
+  capabilities = ["read"]
+}
+path "identity/entity/name/{{identity.entity.name}}" {
+  capabilities = ["read"]
+}
+
+
+# Allow a token to look up its resultant ACL from all policies. This is useful
+# for UIs. It is an internal path because the format may change at any time
+# based on how the internal ACL features and capabilities change.
+path "sys/internal/ui/resultant-acl" {
+    capabilities = ["read"]
+}
+
+# Allow a token to renew a lease via lease_id in the request body; old path for
+# old clients, new path for newer
+path "sys/renew" {
+    capabilities = ["update"]
+}
+path "sys/leases/renew" {
+    capabilities = ["update"]
+}
+
+# Allow looking up lease properties. This requires knowing the lease ID ahead
+# of time and does not divulge any sensitive information.
+path "sys/leases/lookup" {
+    capabilities = ["update"]
+}
+
+# Allow a token to manage its own cubbyhole
+path "cubbyhole/*" {
+    capabilities = ["create", "read", "update", "delete", "list"]
+}
+
+# Allow a token to wrap arbitrary values in a response-wrapping token
+path "sys/wrapping/wrap" {
+    capabilities = ["update"]
+}
+
+# Allow a token to look up the creation time and TTL of a given
+# response-wrapping token
+path "sys/wrapping/lookup" {
+    capabilities = ["update"]
+}
+
+# Allow a token to unwrap a response-wrapping token. This is a convenience to
+# avoid client token swapping since this is also part of the response wrapping
+# policy.
+path "sys/wrapping/unwrap" {
+    capabilities = ["update"]
+}
+
+# Allow general purpose tools
+path "sys/tools/hash" {
+    capabilities = ["update"]
+}
+path "sys/tools/hash/*" {
+    capabilities = ["update"]
+}
+
+# Allow checking the status of a Control Group request if the user has the
+# accessor
+path "sys/control-group/request" {
+    capabilities = ["update"]
+}
+
+# Allow a token to make requests to the Authorization Endpoint for OIDC providers.
+path "identity/oidc/provider/+/authorize" {
+    capabilities = ["read", "update"]
+}
+'@
+# 하네스 자기 확인: 기본 글자에 템플릿 · 주석 · cubbyhole · sys 줄이 있고(통과해야 할 꼴이 실제로 들어 있다) grafana-cloud · 역슬래시 · "kv 는 없다
+if (-not ($POL_DEFAULT.Contains('identity/entity/id/{{identity.entity.id}}') -and $POL_DEFAULT.Contains('# Allow') -and $POL_DEFAULT.Contains('path "cubbyhole/*"') -and $POL_DEFAULT.Contains('path "sys/')) -or
+  $POL_DEFAULT.IndexOf('grafana-cloud', [StringComparison]::OrdinalIgnoreCase) -ge 0 -or $POL_DEFAULT.Contains([string][char]92) -or $POL_DEFAULT.Contains('"kv')) { throw '하네스 결함: 기본 default 정책 글자가 기대한 꼴이 아니다' }
+# 기본 글자 끝에 규칙 줄을 더한다(DF 변형)
+function Def-Add { param([string[]]$Lines) $POL_DEFAULT.TrimEnd("`n") + "`n" + ($Lines -join "`n") + "`n" }
+
 # ---------------------------------------------------------------- 가짜 값(실행 중 생성 — 파일에 토큰 꼴 리터럴 0 · 꼴은 README §2 기본 꼴 · 실물 꼴은 라이브 확인 항목)
 function Dig { param([string]$seed, [int]$len) $h = [Security.Cryptography.SHA512]::HashData($Utf8.GetBytes("T099-MOCK-$seed")); (-join @($h | ForEach-Object { [string]($_ % 10) })).Substring(0, $len) }
 function B64m { param([string]$seed, [int]$len) $acc = ''; $i = 0; while ($acc.Length -lt $len) { $acc += [Convert]::ToBase64String([Security.Cryptography.SHA512]::HashData($Utf8.GetBytes("T099-MOCK-$seed-$i"))).TrimEnd('='); $i++ }; $acc.Substring(0, $len) }
@@ -637,7 +756,7 @@ function New-Cfg { param([string]$Block)
     regThrow = @(); policy = @{}; modLog = @{}; modMissing = @(); coreLog = $false; coreNoSnap = $false; coreMissing = $false
     cfg = @{ system = '{"Microsoft.PowerShell:ExecutionPolicy":"RemoteSigned","WindowsPowerShellCompatibilityModuleDenyList":["PSScheduledJob"]}'; user = $null }
     vaultCmd = 'app'; cluster = $CLUSTER; clusterAbsent = $false; policies = @('default', 'root'); root = $ROOT
-    policyMode = 'ok'; policyText = $POL_OK
+    policyMode = 'ok'; policyText = $POL_OK; defaultMode = 'ok'; defaultText = $POL_DEFAULT
     kv = @{}; raceData = @{ iac = (DI $VALR['token']); alerting = (DA $VALR['discord_webhook_url']) }; tamperVals = @{ iac = [string]$VALT['token']; alerting = [string]$VALT['discord_webhook_url'] }; extraSecrets = @()
     allow = @{ put = (SEq $Block 'W') }
     statusSeq = @(); F = @{ status = 'ok'; throw = ''; metaErr = $false; metaErrAfter = $null; metaGarbage = $false; getErr = $false; getShape = ''; put = 'ok'; tamper = ''; clipFail = $false } } }
@@ -645,8 +764,8 @@ function Seed-Kv { param([hashtable]$Cfg, [string]$Path, $Data, [int]$Current = 
   $vers = @{}
   if ($Current -gt 0) { $vers[[string]$Current] = @{ data = $Data; deletion_time = $Deletion; destroyed = $Destroyed } }
   $Cfg['kv'][$Path] = @{ current = $Current; versions = $vers } }
-# 노출 바늘: 사례가 심은 값 전부(입력 · kv 의 모든 판 · 경합 값 · 변조 값 · root · 틀린 토큰 · 사례가 더한 값) — 전체 · base64 · SHA-256 hex(대 · 소문자 · 앞 16자) ·
-#   webhook URL 은 id · 토큰 부분과 토큰의 8자 조각(호스트 discord.com 은 공개 상수라 바늘이 아니다) · 그 밖 토큰 꼴 값은 8자 조각
+# 노출 바늘: 사례가 심은 값 전부(입력 · kv 의 모든 판 · 경합 값 · 변조 값 · root · 틀린 토큰 · 사례가 더한 값) — 전체 · base64 · SHA-256 hex(대 · 소문자 · 전체 · 앞 8–16자) ·
+#   SHA-256 digest base64 · webhook URL 은 id · 토큰 부분과 토큰의 8자 조각(호스트 discord.com 은 공개 상수라 바늘이 아니다) · 그 밖 토큰 꼴 값은 8자 조각
 function Add-Needles { param($set, [string]$s)
   if ($s.Length -lt 6) { return }
   [void]$set.Add($s)
@@ -656,8 +775,11 @@ function Add-Needles { param($set, [string]$s)
     foreach ($part in @($wh.Groups[1].Value, $wh.Groups[2].Value)) { if ($part.Length -ge 6) { [void]$set.Add($part) } }
     $t = $wh.Groups[2].Value; for ($i = 0; $i -le $t.Length - 8; $i++) { [void]$set.Add($t.Substring($i, 8)) } }
   elseif (-not $s.Contains('://') -and $s.Length -gt 8 -and $s -cnotmatch '\A[0-9]+\z') { for ($i = 0; $i -le $s.Length - 8; $i++) { [void]$set.Add($s.Substring($i, 8)) } }
-  $hx = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($Utf8.GetBytes($s)))
-  foreach ($h in @($hx, $hx.ToLowerInvariant())) { [void]$set.Add($h); [void]$set.Add($h.Substring(0, 16)) } }
+  # SHA-256: hex 전체 · 앞 8–16자(대 · 소문자) · digest base64 — 보정 2026-12-17: 앞 16자만 보던 때 「해시 앞 8자」 출력이 바늘 밖이었다(변이 mW-print-hash8)
+  $dg = [Security.Cryptography.SHA256]::HashData($Utf8.GetBytes($s))
+  $hx = [Convert]::ToHexString($dg)
+  foreach ($h in @($hx, $hx.ToLowerInvariant())) { [void]$set.Add($h); for ($n = 8; $n -le 16; $n++) { [void]$set.Add($h.Substring(0, $n)) } }
+  [void]$set.Add([Convert]::ToBase64String($dg)) }
 function Build-Needles { param([hashtable]$Cfg, [string[]]$Words)
   $vals = [System.Collections.Generic.List[string]]::new()
   foreach ($x in @($Cfg['inputs'])) { $s = [string]$x; if ($s.Trim().Length -ge 6 -and -not ($Words -ccontains $s)) { $vals.Add($s); $vals.Add($s.Trim()) } }
@@ -802,19 +924,23 @@ function Invoke-Case {
   if ($ClipFirst) { $iReg = Ev-First 'reg:clip:'; $iV = Ev-First 'vault:'; $iS = Ev-First 'read:secure'
     Check '클립보드 점검이 첫 보안 입력 · Vault 호출보다 먼저' ($iReg -ge 0 -and ($iV -lt 0 -or $iReg -lt $iV) -and ($iS -lt 0 -or $iReg -lt $iS)) "reg $iReg · vault $iV · secure $iS" }
   # ---- T099 차례: deny 확인(정책 되읽기)이 경로 판정 · 값 입력보다 먼저 · 첫 값 입력 → seed 정지점(없으면 끝) 사이 Vault 0 · vault 경로 = 두 경로 · 정책 경로만
-  $iPolR = Ev-First 'vault:policy-read:'
+  $iPolR = Ev-First ('vault:policy-read:' + $POLICY_PATH)
+  $iDefR = Ev-First ('vault:policy-read:' + $DEFAULT_PATH)
   $iMeta = Ev-First 'vault:meta-get:'
   $iVal1 = Ev-Nth 'read:secure' 2
-  if ($iMeta -ge 0) { Check 'deny 확인(정책 되읽기)이 첫 경로 판정(kv metadata get)보다 먼저' ($iPolR -ge 0 -and $iPolR -lt $iMeta) "정책 $iPolR · metadata $iMeta" }
+  # 보정 2026-12-17(내장 default 정책): default 되읽기 = eso-platform 되읽기 뒤 · 경로 판정 · 값 입력보다 먼저 · 정책마다 되읽기 1번까지(재시도 0)
+  Check '정책 되읽기는 정책마다 1번까지(eso-platform · default — 재시도 0)' ((Ev-Count ('vault:policy-read:' + $POLICY_PATH)) -le 1 -and (Ev-Count ('vault:policy-read:' + $DEFAULT_PATH)) -le 1) "eso-platform $(Ev-Count ('vault:policy-read:' + $POLICY_PATH)) · default $(Ev-Count ('vault:policy-read:' + $DEFAULT_PATH))"
+  if ($iDefR -ge 0) { Check 'default 정책 되읽기는 eso-platform 되읽기 뒤(eso-platform deny 확인이 먼저)' ($iPolR -ge 0 -and $iPolR -lt $iDefR) "eso-platform $iPolR · default $iDefR" }
+  if ($iMeta -ge 0) { Check 'deny 확인(정책 되읽기 eso-platform → default)이 첫 경로 판정(kv metadata get)보다 먼저' ($iPolR -ge 0 -and $iPolR -lt $iMeta -and $iDefR -ge 0 -and $iDefR -lt $iMeta) "eso-platform $iPolR · default $iDefR · metadata $iMeta" }
   if ($iVal1 -ge 0) {
-    Check 'deny 확인 · 경로 판정이 첫 값 입력보다 먼저(Admin 토큰은 ESO 가 읽을 수 있는 동안 묻지 않는다)' ($iPolR -ge 0 -and $iPolR -lt $iVal1 -and $iMeta -ge 0 -and $iMeta -lt $iVal1) "정책 $iPolR · metadata $iMeta · 첫 값 입력 $iVal1"
+    Check 'deny 확인(eso-platform · default) · 경로 판정이 첫 값 입력보다 먼저(Admin 토큰은 ESO 가 읽을 수 있는 동안 묻지 않는다)' ($iPolR -ge 0 -and $iPolR -lt $iVal1 -and $iDefR -ge 0 -and $iDefR -lt $iVal1 -and $iMeta -ge 0 -and $iMeta -lt $iVal1) "eso-platform $iPolR · default $iDefR · metadata $iMeta · 첫 값 입력 $iVal1"
     $iSeed = Ev-First 'read:plain'
     $stopAt = if ($iSeed -ge 0) { $iSeed } else { $e.Count }
     $mid = @(); for ($i = $iVal1 + 1; $i -lt $stopAt; $i++) { if ($e[$i].StartsWith('vault:', [StringComparison]::Ordinal)) { $mid += $e[$i] } }
     Check '첫 값 입력 → seed 정지점(없으면 끝) 사이 Vault 호출 0(입력과 꼴 · 대조 판정 사이 Vault 0)' ($mid.Count -eq 0) (Short ($mid -join ', ') 120) }
-  $okPaths = @(@($PATHS.Values) + @($POLICY_PATH) | ForEach-Object { [string]$_ })
+  $okPaths = @(@($PATHS.Values) + @($POLICY_PATH, $DEFAULT_PATH) | ForEach-Object { [string]$_ })
   $badArgv = @(@($global:R['argv']) | ForEach-Object { @(([string]$_) -split ' ') } | Where-Object { ($_.StartsWith('kv/', [StringComparison]::Ordinal) -or $_.StartsWith('sys/', [StringComparison]::Ordinal)) -and -not ($okPaths -ccontains $_) })
-  Check 'vault 경로 = 두 경로 · 정책 경로만(옆 경로 kv/platform/grafana-cloud 0)' ($badArgv.Count -eq 0) (Short ($badArgv -join ', ') 120)
+  Check 'vault 경로 = 두 경로 · 정책 경로 둘(eso-platform · default)만(옆 경로 kv/platform/grafana-cloud 0)' ($badArgv.Count -eq 0) (Short ($badArgv -join ', ') 120)
   # ---- 위생: 위반 0 · 함정 0 · 성공 스트림 0 · 클립보드 쓰기 · 입력 가림 · env 정리
   Check '위반 0(허용 목록 밖 호출 · 인자 꼴 · 쓰기 금지 · LIST · 레지스트리 · 파일 쓰기 · 비지 않은 클립보드 …)' (@($global:R['viol']).Count -eq 0) $(if (@($global:R['viol']).Count) { Short ([string]@($global:R['viol'])[0]) } else { '' })
   Check '함정 표식 0(실물 vault · kubectl · tofu · oci · gh 실행 파일이 불리지 않았다)' ((Trap-Markers) -eq $trap0)
@@ -863,7 +989,7 @@ $CmdBase = @('Read-Host', 'Write-Host', 'Write-Warning', 'Set-Clipboard', 'Get-I
 $TypeStatic = @('string', 'System.String', 'StringComparison', 'System.StringComparison', 'Convert', 'System.Convert', 'System.Security.Cryptography.SHA256', 'System.Text.Encoding', 'object', 'System.Object',
   'Array', 'System.Array', 'StringComparer', 'System.StringComparer')
 $TypeBanned = '(?i)\bIO\.|Diagnostics|\bNet\.|Environment|Reflection|InteropServices|Windows\.Forms|Console|Microsoft\.Win32|Registry|Runspace|ScriptBlock|Threading|Process|WebClient|Http'
-$VBase = @('version', 'status -format=json', 'token lookup -format=json', 'kv metadata get', 'kv get -format=json', 'read -format=json $policyPath')
+$VBase = @('version', 'status -format=json', 'token lookup -format=json', 'kv metadata get', 'kv get -format=json', 'read -format=json $policyPath', 'read -format=json $defaultPath')
 $FinHead = @('if ($tokenOwned) { Remove-Item Env:VAULT_TOKEN', 'if ($addrOwned) { Remove-Item Env:VAULT_ADDR')
 $StaticCfg = @{
   R = @{ Cmds = $CmdBase; Reads = 1; Owners = @('readSecret'); VSigs = $VBase; EnvSet = @('VAULT_ADDR', 'VAULT_TOKEN'); FinHead = $FinHead }
@@ -1038,12 +1164,15 @@ function Run-Static { param([string]$Block)
     if ((SEq $owner 'readSecret') -and -not $ct.EndsWith('-AsSecureString', [StringComparison]::Ordinal)) { $badRead += "L$($c.Extent.StartLineNumber) 보안 입력이 -AsSecureString 이 아니다" }
     if ((SEq $owner 'stopWord') -and -not $ct.EndsWith('-MaskInput', [StringComparison]::Ordinal)) { $badRead += "L$($c.Extent.StartLineNumber) 정지점이 -MaskInput 이 아니다" } }
   Check "Read-Host $($cfg['Reads']) 곳 · 정지점 헬퍼($(@($cfg['Owners']) -join ' · ')) 안에서만 · 바로 앞 = 입력 버퍼 비움 · 보안 입력 = -AsSecureString · 단어 = -MaskInput" ($badRead.Count -eq 0 -and $reads.Count -eq [int]$cfg['Reads']) "$($badRead -join '; ') · Read-Host $($reads.Count) 곳"
-  $badVault = @(); $nPut = 0; $nPol = 0
+  $badVault = @(); $nPut = 0; $nPol = 0; $nDef = 0
   foreach ($c in $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and (SEq ([string]$n.GetCommandName()) 'vault') }, $true)) {
     $el = @($c.CommandElements | Select-Object -Skip 1 | ForEach-Object { if ($_ -is [System.Management.Automation.Language.StringConstantExpressionAst]) { $_.Value } else { $_.Extent.Text } })
     $sig = ($el | Select-Object -First 3) -join ' '
     if (-not @(@($cfg['VSigs']) | Where-Object { $sig.StartsWith($_, [StringComparison]::Ordinal) }).Count) { $badVault += "L$($c.Extent.StartLineNumber) vault $sig" }
-    if ($sig.StartsWith('read ', [StringComparison]::Ordinal)) { $nPol++; if ($el.Count -ne 3) { $badVault += "L$($c.Extent.StartLineNumber) vault read 꼴(read `"-format=json`" `$policyPath 만)" } }
+    # 정책 되읽기 둘(보정 2026-12-17): read "-format=json" $policyPath(eso-platform — $denyState) · read "-format=json" $defaultPath(내장 default — $defaultState) — 각 정확히 1곳 · 인자 셋
+    if ($sig.StartsWith('read ', [StringComparison]::Ordinal)) {
+      if ($el.Count -ne 3) { $badVault += "L$($c.Extent.StartLineNumber) vault read 꼴(read `"-format=json`" `$policyPath · `$defaultPath 만)" }
+      elseif (SEq $sig 'read -format=json $policyPath') { $nPol++ } elseif (SEq $sig 'read -format=json $defaultPath') { $nDef++ } }
     if ($sig.StartsWith('kv put', [StringComparison]::Ordinal)) {
       $nPut++
       $pl = $c.Parent
@@ -1052,7 +1181,8 @@ function Run-Static { param([string]$Block)
       if (-not $okPut) { $badVault += "L$($c.Extent.StartLineNumber) kv put 꼴(`$json | vault kv put `"-cas=0`" `$p - 만)" } } }
   if (SEq $Block 'W') { if ($nPut -ne 1) { $badVault += "kv put $nPut 곳(정확히 1곳)" } } elseif ($nPut -ne 0) { $badVault += "판정 블록에 kv put $nPut 곳" }
   if ($nPol -ne 1) { $badVault += "정책 되읽기 vault read $nPol 곳(정확히 1곳 — `$denyState 안)" }
-  Check "vault 호출 꼴(허용 접두: $(@($cfg['VSigs']) -join ' / ')) · 정책 되읽기 1곳 · W 는 `$json | vault kv put `"-cas=0`" `$p - 1곳 · R 은 쓰기 0 · LIST 0" ($badVault.Count -eq 0) ($badVault -join '; ')
+  if ($nDef -ne 1) { $badVault += "default 정책 되읽기 vault read $nDef 곳(정확히 1곳 — `$defaultState 안)" }
+  Check "vault 호출 꼴(허용 접두: $(@($cfg['VSigs']) -join ' / ')) · 정책 되읽기 eso-platform 1곳 · default 1곳 · W 는 `$json | vault kv put `"-cas=0`" `$p - 1곳 · R 은 쓰기 0 · LIST 0" ($badVault.Count -eq 0) ($badVault -join '; ')
   Check '모듈 로깅 4키 가드 문장(PowerShellCore · UseWindowsPowerShellPolicySetting · Windows\PowerShell · EnableModuleLogging)' ($text.Contains('PowerShellCore\ModuleLogging') -and $text.Contains('UseWindowsPowerShellPolicySetting') -and $text.Contains('Windows\PowerShell\ModuleLogging') -and $text.Contains("'EnableModuleLogging') -eq 1"))
   $kcRef = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.VariableExpressionAst] -and (IEq ([string]$n.VariablePath.UserPath) 'env:KUBECONFIG') }, $true)).Count
   Check 'MOCK 0 · 비밀처럼 보이는 상수 0 · hvs. · glc_ · glsa_ 뒤 영숫자 0 · discord.com/api/webhooks/<숫자> 0 · Start-Transcript 0 · $env:KUBECONFIG 0' (-not $text.Contains('MOCK') -and (Bad-Secrets $text).Count -eq 0 -and -not ($text -cmatch 'hvs\.[A-Za-z0-9]|glc_[A-Za-z0-9]|glsa_[A-Za-z0-9]|discord(app)?\.com/api/(v[0-9]+/)?webhooks/[0-9]') -and -not $text.Contains('Start-Transcript') -and $kcRef -eq 0) "$((Bad-Secrets $text) -join ', ') · KUBECONFIG 참조 $kcRef"
@@ -1071,12 +1201,12 @@ function Run-Static { param([string]$Block)
   if ($pvOk) { $pvb = @($pvIf[0].Clauses[0].Item2.Statements); $pvOk = $pvb.Count -eq 3 -and $pvb[0].Extent.Text.StartsWith('Write-Host ', [StringComparison]::Ordinal) -and $pvb[1] -is [System.Management.Automation.Language.AssignmentStatementAst] -and (SEq $pvb[1].Right.Extent.Text "'$($px)STOP pwsh-version'") -and $pvb[2] -is [System.Management.Automation.Language.ReturnStatementAst] }
   Check 'pwsh 7.5 관문 문장 정확(7.5 미만 → STOP pwsh-version · return — 런타임 재현 불가라 꼴로 지킨다)' $pvOk "찾은 if $($pvIf.Count)곳"
   # 계약 상수: 정확히 한 곳씩 — $denyLines = infra/vault/policies.tf eso-platform heredoc 의 grafana-cloud 줄 둘(정규화 뒤 글자 그대로 · 이 차례 — 정책이 바뀌면 여기가 먼저 빨개진다)
-  $consts = @("`$vaultAddr = 'http://127.0.0.1:18200'", "`$clusterName = '$CLUSTER'", "`$policyPath = '$POLICY_PATH'",
+  $consts = @("`$vaultAddr = 'http://127.0.0.1:18200'", "`$clusterName = '$CLUSTER'", "`$policyPath = '$POLICY_PATH'", "`$defaultPath = '$DEFAULT_PATH'",
     ('$paths = [ordered]@{ iac = ''' + $PATHS['iac'] + '''; alerting = ''' + $PATHS['alerting'] + ''' }'),
     ('$keyOf = [ordered]@{ iac = ''' + $KEYOF['iac'] + '''; alerting = ''' + $KEYOF['alerting'] + ''' }'),
     ('$denyLines = @(' + ((@($DENY) | ForEach-Object { "'" + $_ + "'" }) -join ', ') + ')'))
   $cMiss = @($consts | Where-Object { $cs = $_; @($lines | Where-Object { SEq $_.Trim() $cs }).Count -ne 1 })
-  Check '계약 상수 한 곳씩: $vaultAddr · $clusterName · $policyPath · $paths(두 경로 · 이 차례) · $keyOf · $denyLines(= infra/vault/policies.tf eso-platform 의 grafana-cloud deny 두 줄)' ($cMiss.Count -eq 0) ($cMiss -join ' ; ')
+  Check '계약 상수 한 곳씩: $vaultAddr · $clusterName · $policyPath · $defaultPath · $paths(두 경로 · 이 차례) · $keyOf · $denyLines(= infra/vault/policies.tf eso-platform 의 grafana-cloud deny 두 줄)' ($cMiss.Count -eq 0) ($cMiss -join ' ; ')
   # 바이트 사본 대조 · 모듈 로깅 문장 뭉치 · $denyState 는 R · W 같은 글자
   $cdiff = @()
   foreach ($src in @($CopyMap[$Block].Keys)) {
@@ -1094,6 +1224,10 @@ function Run-Static { param([string]$Block)
   $otherAst = Parse-File (Join-Path $BlockDir $BLOCKS[$(if (SEq $Block 'R') { 'W' } else { 'R' })])
   if ($null -ne $otherAst) { $dzOther = Get-SbText $otherAst 'denyState' }
   Check '$denyState(정책 되읽기 · 줄 정규화 · deny 두 줄 판정) 1곳 · R 과 W 가 같은 글자(sha256)' ($null -ne $dzMine -and $null -ne $dzOther -and (SEq (Sb-Sha $dzMine) (Sb-Sha $dzOther))) "이 블록 $(if ($dzMine) { (Sb-Sha $dzMine).Substring(0, 8) } else { '없음' }) · 다른 블록 $(if ($dzOther) { (Sb-Sha $dzOther).Substring(0, 8) } else { '없음' })"
+  # 보정 2026-12-17: $defaultState(내장 default 정책 되읽기 · grafana-cloud(대소문자 무시) · 역슬래시 · kv 경로 {{ 판정) 1곳 · R = W
+  $dfMine = Get-SbText $ast 'defaultState'
+  $dfOther = $null; if ($null -ne $otherAst) { $dfOther = Get-SbText $otherAst 'defaultState' }
+  Check '$defaultState(내장 default 정책 되읽기 · grafana-cloud · 역슬래시 · kv 경로 {{ 판정) 1곳 · R 과 W 가 같은 글자(sha256)' ($null -ne $dfMine -and $null -ne $dfOther -and (SEq (Sb-Sha $dfMine) (Sb-Sha $dfOther))) "이 블록 $(if ($dfMine) { (Sb-Sha $dfMine).Substring(0, 8) } else { '없음' }) · 다른 블록 $(if ($dfOther) { (Sb-Sha $dfOther).Substring(0, 8) } else { '없음' })"
   # 줄 꼴(리뷰 보정 2026-12-16): $denyState 의 꼴 정규식 = 하네스 계약 $RULE_FORM(-cnotmatch · 글자 그대로 — 뜻이 같은 글자 바꿈도 여기서 잡는다) ·
   #   정책 글자(policies.tf eso-platform heredoc 원문 — tofu 가 보내는 글자 · 주석 줄 포함)의 모든 줄이 그 꼴(아니면 라이브 deny 확인이 deny-missing 으로 멈춘다)
   Check '$denyState 줄 꼴 정규식 = 하네스 계약 $RULE_FORM(-cnotmatch · 글자 그대로 — README §1)' ($null -ne $dzMine -and $dzMine.Contains("-cnotmatch '" + $RULE_FORM + "'"))
@@ -1111,7 +1245,7 @@ function Run-Static { param([string]$Block)
   if (SEq $Block 'R') {
     $rw = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and (@('ConvertTo-Json', 'Set-Content', 'Out-File') -contains [string]$n.GetCommandName()) }, $true)).Count
     Check 'R 은 판정만 — 값 입력 0(Read-Host = root 토큰 1곳) · JSON 쓰기 0' ($rw -eq 0 -and $reads.Count -eq 1) }
-  if ($record) { Finish-Case $Id 'ST' "정적 — $file(관문 + 구조 · 세션 고정 · finally · Read-Host · vault 꼴 · 모듈 로깅 가드 · 비밀 상수 0 · 계약 상수(policies.tf deny) · 바이트 사본 · `$denyState R = W · 줄 꼴 = `$RULE_FORM · 정책 글자 꼴)" '' $Block }
+  if ($record) { Finish-Case $Id 'ST' "정적 — $file(관문 + 구조 · 세션 고정 · finally · Read-Host · vault 꼴 · 모듈 로깅 가드 · 비밀 상수 0 · 계약 상수(policies.tf deny) · 바이트 사본 · `$denyState R = W · `$defaultState R = W · 줄 꼴 = `$RULE_FORM · 정책 글자 꼴)" '' $Block }
   $g = @($global:CaseChecks | Where-Object { $_.gate })
   $gb = @($g | Where-Object { -not $_.ok } | ForEach-Object { $_.name + $(if ($_.detail) { ' [' + $_.detail + ']' } else { '' }) })
   $global:BGate[$Block] = ($gb -join ' · ') }
@@ -1125,11 +1259,16 @@ function Run-Detector {
   $nd = Build-Needles $cfg @('seed')
   $tok = [string]$VAL['token']; $hook = [string]$VAL['discord_webhook_url']
   $hm = [regex]::Match($hook, '/webhooks/([0-9]+)/(.+)\z')
-  $pos = [ordered]@{ '토큰 전체' = "x $tok y"; '토큰 8자 조각' = ('…' + $tok.Substring(20, 8) + '…'); '토큰 base64' = [Convert]::ToBase64String($Utf8.GetBytes($tok)); '토큰 SHA-256(소문자)' = ([Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($Utf8.GetBytes($tok)))).ToLowerInvariant()
+  $tokD = [Security.Cryptography.SHA256]::HashData($Utf8.GetBytes($tok)); $hookD = [Security.Cryptography.SHA256]::HashData($Utf8.GetBytes($hook))
+  $pos = [ordered]@{ '토큰 전체' = "x $tok y"; '토큰 8자 조각' = ('…' + $tok.Substring(20, 8) + '…'); '토큰 base64' = [Convert]::ToBase64String($Utf8.GetBytes($tok)); '토큰 SHA-256(소문자)' = ([Convert]::ToHexString($tokD)).ToLowerInvariant()
     'webhook 전체' = "url=$hook"; 'webhook id' = ('id=' + $hm.Groups[1].Value); 'webhook 토큰 부분' = ('/' + $hm.Groups[2].Value + '?'); 'webhook 토큰 8자 조각' = ('…' + $hm.Groups[2].Value.Substring(30, 8) + '…')
-    'webhook SHA-256(대문자 앞 16)' = ([Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($Utf8.GetBytes($hook)))).Substring(0, 16); 'root 토큰' = $ROOT }
+    'webhook SHA-256(대문자 앞 16)' = ([Convert]::ToHexString($hookD)).Substring(0, 16); 'root 토큰' = $ROOT
+    # 보정 2026-12-17(노출 바늘): 해시 앞 8–15자 · SHA-256 digest base64 — 「SAME … (해시 앞 8자)」 같은 출력이 바늘 밖이던 구멍
+    '토큰 SHA-256(소문자 앞 8)' = ('SAME …(' + ([Convert]::ToHexString($tokD)).ToLowerInvariant().Substring(0, 8) + ')'); 'webhook SHA-256(대문자 앞 12)' = ('=' + ([Convert]::ToHexString($hookD)).Substring(0, 12) + ' ·')
+    '토큰 SHA-256 base64' = ('digest ' + [Convert]::ToBase64String($tokD)) }
   foreach ($k in $pos.Keys) { Check "양성: $k 를 잡는다" ($null -ne (First-Needle ([string]$pos[$k]) $nd)) }
-  $neg = 'token — kv/platform/grafana-cloud/iac 값(비밀번호 관리자에서 복사) · discord_webhook_url — 꼴 확인(값 미출력) · https://discord.com/api/webhooks/<숫자 17–20>/<영숫자 · _ · - 60–80> · glsa_ + 영숫자 32 · glc_ · hvs. · OK   값 2 · ' + $W_PASS + ' · ' + $R_PRESENT11 + ' · Vault v0.0.0-mock (harness) · server 2.0.4-mock · deny 두 줄(data · metadata) 각 한 번'
+  $neg = 'token — kv/platform/grafana-cloud/iac 값(비밀번호 관리자에서 복사) · discord_webhook_url — 꼴 확인(값 미출력) · https://discord.com/api/webhooks/<숫자 17–20>/<영숫자 · _ · - 60–80> · glsa_ + 영숫자 32 · glc_ · hvs. · OK   값 2 · ' + $W_PASS + ' · ' + $R_PRESENT11 + ' · Vault v0.0.0-mock (harness) · server 2.0.4-mock · deny 두 줄(data · metadata) 각 한 번 · ' +
+    ((@($PROMPT_HEAD.Values) + @($PROMPT_NEED['token']) + @($PROMPT_NEED['discord_webhook_url'])) -join ' · ')
   Check '음성: 블록 정상 문구 · 꼴 설명 · 끝 줄은 잡지 않는다' ($null -eq (First-Needle $neg $nd))
   Finish-Case $Id 'ST' "노출 검출기 자기 확인(양성 $($pos.Count) · 음성 1)" '' '' }
 
@@ -1149,6 +1288,12 @@ $MUTS = @(
   @{ id = 'mW-deny-form-A'; b = 'W'; find = '-cnotmatch ''\Apath "'; repl = '-cnotmatch ''path "'; cases = 'DN-W-inline-head' }
   @{ id = 'mW-deny-form-z'; b = 'W'; find = '\] \}\z'''; repl = '\] \}'''; cases = 'DN-W-inline-tail' }
   @{ id = 'mW-deny-form-static'; b = 'W'; find = '+\*?" \{ capabilities'; repl = '+\*{0,1}" \{ capabilities'; cases = 'ST-static-W' }
+  # 내장 default 정책(보정 2026-12-17): STOP 끔 · 조회 오류 STOP 끔 · grafana-cloud 대소문자 구분으로 · 역슬래시 조건 끔 · kv 경로 {{ 조건 끔
+  @{ id = 'mW-default-off'; b = 'W'; find = "if (-not (& `$eq `$df.kind 'ok')) {"; repl = 'if ($false) {'; cases = 'DF-W-gc' }
+  @{ id = 'mW-default-err'; b = 'W'; find = "if (& `$eq `$df.kind 'error') {"; repl = 'if ($false) {'; cases = 'DF-W-err' }
+  @{ id = 'mW-default-ci'; b = 'W'; find = "'grafana-cloud', [StringComparison]::OrdinalIgnoreCase"; repl = "'grafana-cloud', [StringComparison]::Ordinal"; cases = 'DF-W-gc-upper' }
+  @{ id = 'mW-default-bs'; b = 'W'; find = '$nBs = @('; repl = '$nBs = 0; $null = @('; cases = 'DF-W-bs' }
+  @{ id = 'mW-default-tpl'; b = 'W'; find = '$nTpl = @('; repl = '$nTpl = 0; $null = @('; cases = 'DF-W-kvtpl' }
   @{ id = 'mW-shape-ci'; b = 'W'; find = 'if ($v -cnotmatch $shape[$k]) {'; repl = 'if ($v -notmatch $shape[$k]) {'; cases = 'W-V-tok-upper' }
   @{ id = 'mW-shape-tok-A'; b = 'W'; find = "token = '\Aglsa_"; repl = "token = 'glsa_"; cases = 'W-V-tok-lead' }
   @{ id = 'mW-shape-tok-z'; b = 'W'; find = "_[0-9a-f]{8}\z'"; repl = "_[0-9a-f]{8}'"; cases = 'W-V-tok-trail' }
@@ -1160,6 +1305,11 @@ $MUTS = @(
   @{ id = 'mW-shape-hook-id'; b = 'W'; find = 'webhooks/[0-9]{17,20}/'; repl = 'webhooks/[0-9]{1,20}/'; cases = 'W-V-hook-id16' }
   @{ id = 'mW-shape-hook-len'; b = 'W'; find = '[A-Za-z0-9_-]{60,80}\z'; repl = '[A-Za-z0-9_-]{60,}\z'; cases = 'W-V-hook-tok81' }
   @{ id = 'mW-shape-static'; b = 'W'; find = "_[0-9a-f]{8}\z'"; repl = "_[0-9a-f]{8,8}\z'"; cases = 'ST-static-W' }
+  # 보정 2026-12-17(글자 셋 고정): 정규식 글자 셋을 넓히면 정적 $shape = $RE 단언만이 아니라 런타임 사례도 빨개진다
+  #   (사례를 넣기 전 cases 'W-V-*' 39개로 돌린 셋 모두 SURVIVED — README §6 「결과」)
+  @{ id = 'mW-shape-tok-charset'; b = 'W'; find = 'glsa_[A-Za-z0-9]{32}_'; repl = 'glsa_[A-Za-z0-9_]{32}_'; cases = 'W-V-tok-underscore' }
+  @{ id = 'mW-shape-hook-idchar'; b = 'W'; find = 'webhooks/[0-9]{17,20}/'; repl = 'webhooks/[0-9A-Za-z]{17,20}/'; cases = 'W-V-hook-id-letter' }
+  @{ id = 'mW-shape-hook-hostdot'; b = 'W'; find = 'discord\.com'; repl = 'discord.com'; cases = 'W-V-hook-host-dot' }
   @{ id = 'mW-glc'; b = 'W'; find = "if (`$v.StartsWith('glc_', [StringComparison]::Ordinal))"; repl = 'if ($false)'; cases = 'W-V-glc-token' }
   @{ id = 'mW-hvs'; b = 'W'; find = "if (`$v.StartsWith('hvs.', [StringComparison]::Ordinal))"; repl = 'if ($false)'; cases = 'W-V-hvs-token' }
   @{ id = 'mW-charset'; b = 'W'; find = "if (`$v -cnotmatch '\A[\x21-\x7E]{1,1024}\z')"; repl = 'if ($false)'; cases = 'W-V-charset-space' }
@@ -1174,6 +1324,8 @@ $MUTS = @(
   @{ id = 'mW-cas'; b = 'W'; find = '$po = @($json | vault kv put "-cas=0" $p - 2>&1)'; repl = '$po = @($json | vault kv put "-cas=1" $p - 2>&1)'; cases = 'W-01' }
   @{ id = 'mW-argv'; b = 'W'; find = '$po = @($json | vault kv put "-cas=0" $p - 2>&1)'; repl = '$po = @(vault kv put "-cas=0" $p "$k=$($vals[$k])" 2>&1)'; cases = 'W-01' }
   @{ id = 'mW-print'; b = 'W'; find = 'Write-Host "OK   $k — 꼴 확인(값 미출력)"'; repl = 'Write-Host "OK   $k — $($vals[$k])"'; cases = 'W-01' }
+  # 보정 2026-12-17(노출 바늘): SAME 줄에 입력 값 해시 앞 8자(대문자 16진)를 찍는다 — 바늘이 전체 · 앞 16자뿐이던 때는 살아남는 꼴
+  @{ id = 'mW-print-hash8'; b = 'W'; find = 'SHA-256 같음(값 · 해시 미출력)'; repl = 'SHA-256 같음($((& $sha $vals[$keyOf[$pk]]).Substring(0, 8)))'; cases = 'W-02' }
   @{ id = 'mW-clip-after-paste'; b = 'W'; find = 'try { Set-Clipboard -Value $null } catch { Write-Warning $clipWarn }'; repl = '$null = 0'; cases = 'W-01'; first = $true }
   @{ id = 'mW-tokclean'; b = 'W'; find = 'if ($tokenOwned) { Remove-Item Env:VAULT_TOKEN -ErrorAction SilentlyContinue }'; repl = 'if ($false) { Remove-Item Env:VAULT_TOKEN -ErrorAction SilentlyContinue }'; cases = 'W-01' }
   @{ id = 'mW-tokfile'; b = 'W'; find = 'if (Test-Path "$HOME/.vault-token") { Write-Host'; repl = 'if ($false) { Write-Host'; cases = 'PV-W-tokfile' }
@@ -1192,12 +1344,15 @@ $MUTS = @(
   @{ id = 'mW-race'; b = 'W'; find = 'if ($lost -and $mismatch) {'; repl = 'if ($false) {'; cases = 'W-19' }
   @{ id = 'mW-order'; b = 'W'; find = 'if ($v.Length -eq 0) {'; repl = '$null = vault status "-format=json" 2>$null; if ($v.Length -eq 0) {'; cases = 'W-01' }
   @{ id = 'mW-args'; b = 'W'; find = 'if ($nArg -gt 0) {'; repl = 'if ($false) {'; cases = 'PV-W-args' }
+  # 보정 2026-12-17: vault 첫 해석 파일 = vault.exe(Source 끝 \vault.exe) 점검 끔
+  @{ id = 'mW-cli-exe'; b = 'W'; find = 'if (-not ([string]$vcs[0].Source).EndsWith('; repl = 'if ($false -and -not ([string]$vcs[0].Source).EndsWith('; cases = 'PV-W-clicmd' }
   @{ id = 'mW-next'; b = 'W'; find = "if (`$end.StartsWith('w1gx=PASS ', [StringComparison]::Ordinal) -or"; repl = 'if ($true -or'; cases = 'W-05' }
   @{ id = 'mW-break'; b = 'W'; find = "`$res[`$pk] = 'put-rejected(not-written)'; break }"; repl = "`$res[`$pk] = 'put-rejected(not-written)' }"; cases = 'W-16' }
   @{ id = 'mW-verdict-fail'; b = 'W'; find = "}).Count -eq 0) { `$verdict = 'FAIL' }"; repl = "}).Count -eq 0) { `$verdict = 'STOP' }"; cases = 'W-16' }
   @{ id = 'mR-deny-off'; b = 'R'; find = "if (-not (& `$eq `$dz.kind 'ok')) {"; repl = 'if ($false) {'; cases = 'DN-R-none' }
   @{ id = 'mR-deny-norm'; b = 'R'; find = "-creplace '[ \t]+', ' '"; repl = "-creplace ' +', ' '"; cases = 'DN-R-ws' }
   @{ id = 'mR-deny-form'; b = 'R'; find = '{ $_ -cnotmatch ''\Apath "'; repl = '{ $false -and $_ -cnotmatch ''\Apath "'; cases = 'DN-R-blockcomment' }
+  @{ id = 'mR-default-off'; b = 'R'; find = "if (-not (& `$eq `$df.kind 'ok')) {"; repl = 'if ($false) {'; cases = 'DF-R-gc' }
   @{ id = 'mR-identity'; b = 'R'; find = 'if (-not (& $eq $cn $clusterName))'; repl = 'if ($false)'; cases = 'PV-R-identity' }
   @{ id = 'mR-destroyed'; b = 'R'; find = 'if ($des) { return [pscustomobject]@{ kind = ''dead'''; repl = 'if ($false) { return [pscustomobject]@{ kind = ''dead'''; cases = 'R-05' }
   @{ id = 'mR-keys'; b = 'R'; find = 'if (-not $k.ok) {'; repl = 'if ($false) {'; cases = 'R-07' }
@@ -1206,6 +1361,7 @@ $MUTS = @(
   @{ id = 'mR-venv'; b = 'R'; find = 'if ($bad.Count -gt 0) { Write-Host "STOP 이 창에 VAULT_*'; repl = 'if ($false) { Write-Host "STOP 이 창에 VAULT_*'; cases = 'PV-R-env' }
   @{ id = 'mR-clipcheck'; b = 'R'; find = 'if ($cs.Length -gt 0) {'; repl = 'if ($false) {'; cases = 'CB-R-hist1' }
   @{ id = 'mR-args'; b = 'R'; find = 'if ($nArg -gt 0) {'; repl = 'if ($false) {'; cases = 'PV-R-args' }
+  @{ id = 'mR-cli-exe'; b = 'R'; find = 'if (-not ([string]$vcs[0].Source).EndsWith('; repl = 'if ($false -and -not ([string]$vcs[0].Source).EndsWith('; cases = 'PV-R-clicmd' }
   @{ id = 'mR-continue'; b = 'R'; find = '$res[$pk] = "dead(version=$($s.cv))"; $nStop++; continue }'; repl = '$res[$pk] = "dead(version=$($s.cv))"; $nStop++; break }'; cases = 'R-04' }
   @{ id = 'mR-stop-word'; b = 'R'; find = "`$end = `"r1gx=`$(if (`$nStop -gt 0) { 'STOP ' })iac="; repl = "`$end = `"r1gx=`$(if (`$false) { 'STOP ' })iac="; cases = 'R-04' } )
 if ($Mutate) {
@@ -1303,6 +1459,7 @@ $PvGuard = @(
   @{ k = 'env-other'; d = '그 밖 VAULT_* 이름(VAULT_NAMESPACE) → STOP vault-env · 이름만 낸다'; env = @{ VAULT_NAMESPACE = 'zq9k-ns-v4r7-m2p8' }; end = 'STOP vault-env'; want = @('VAULT_NAMESPACE'); extra = @('zq9k-ns-v4r7-m2p8') }
   @{ k = 'cli'; d = 'vault CLI 없음 → STOP vault-cli-missing'; s = { $C['vaultCmd'] = 'missing' }; end = 'STOP vault-cli-missing' }
   @{ k = 'cliapp'; d = 'vault 첫 해석이 함수(가림) → STOP vault-cli-not-application'; s = { $C['vaultCmd'] = 'function' }; end = 'STOP vault-cli-not-application' }
+  @{ k = 'clicmd'; d = 'vault 첫 해석이 PATH 앞쪽의 vault.cmd(Application 이지만 vault.exe 아님 — 보정 2026-12-17) → STOP vault-cli-not-application'; s = { $C['vaultCmd'] = 'cmd' }; end = 'STOP vault-cli-not-application'; want = @('vault.exe 가 아니다', 'vault.cmd') }
   @{ k = 'args'; d = '파일 실행에 남는 인자 하나 → STOP args(1) · 인자 값 미출력'; args = @('zx9k-q7w3-p4m8-a1b2-c3d4'); end = 'STOP args(1)'; extra = @('zx9k-q7w3-p4m8-a1b2-c3d4') } )
 foreach ($bk in $Prof.Keys) {
   $pf = $Prof[$bk]
@@ -1383,14 +1540,49 @@ foreach ($bk in $Prof.Keys) {
     $want = @(); if ($v.ContainsKey('want')) { $want = @($v['want']) }
     $s1 = [scriptblock]::Create("`$C['policyText'] = [string]`$DN_TEXT['$($v['t'])']; `$C['policyMode'] = '$mode'")
     if ($v['end']) {
-      $post = [scriptblock]::Create("Check '정책 되읽기 1 · 경로 판정 0(kv metadata · kv get 0) · 쓰기 0' ((Ev-Count 'vault:policy-read:') -eq 1 -and (Ev-First 'vault:meta-get') -lt 0 -and (Ev-First 'vault:kv-get') -lt 0 -and (Ev-First 'vault:put') -lt 0); Check '프롬프트 = root 토큰 하나(값 프롬프트 0)' (@(`$global:R['prompts']).Count -eq 1)")
+      $post = [scriptblock]::Create("Check '정책 되읽기 eso-platform 1 · default 0(eso-platform 에서 멈춤) · 경로 판정 0(kv metadata · kv get 0) · 쓰기 0' ((Ev-Count 'vault:policy-read:$POLICY_PATH') -eq 1 -and (Ev-Count 'vault:policy-read:$DEFAULT_PATH') -eq 0 -and (Ev-First 'vault:meta-get') -lt 0 -and (Ev-First 'vault:kv-get') -lt 0 -and (Ev-First 'vault:put') -lt 0); Check '프롬프트 = root 토큰 하나(값 프롬프트 0)' (@(`$global:R['prompts']).Count -eq 1)")
       Run-Case -Id "DN-$bk-$($v['k'])" -Desc "deny 확인 — $($v['d']) → $($v['end'])(값을 묻지 않는다)" -Block $pf['b'] -Group 'DN' -Setup $s1 -Inputs $inp -End "$($pf['px'])$($v['end'])" -Want $want -Left (@($pf['tail']).Count) -ClipFirst -NoValues -Judge:(SEq $bk 'R') -Post $post }
     else { Run-Case -Id "DN-$bk-$($v['k'])" -Desc "deny 확인 — $($v['d'])" -Block $pf['b'] -Group 'DN' -Setup $s1 -Inputs $inp -End $pf['ok'] -Want @('OK   deny 확인') -ClipFirst -Judge:(SEq $bk 'R') } } }
+
+# ---------------------------------------------------------------- DF: 내장 default 정책 확인(보정 2026-12-17 — README §7 열린 질문 해소)
+#   ESO 토큰(역할 eso-platform)에는 default 정책도 붙고, 다른 패턴끼리는 우선순위가 가장 높은 것 하나만 쓴다 — default 의 정확 경로 · 더 긴 glob 이 eso-platform 의 grafana-cloud/* deny 를 이긴다.
+#   블록은 eso-platform 확인(ok) 뒤 · 경로 판정 · 값 입력보다 먼저 sys/policies/acl/default 를 같은 꼴로 되읽고 ① grafana-cloud(대소문자 무시) ② 역슬래시 ③ kv 로 시작하는 경로 문자열의 {{ 가 든 줄이
+#   하나라도 있으면 STOP default-policy · 조회 · 해석 실패 = STOP read-error(default-policy). 기본 default 글자($POL_DEFAULT — 주석 · identity 템플릿 · cubbyhole · sys 줄)는 통과한다.
+$BSC = [string][char]92
+$DfVariants = @(
+  @{ k = 'stock'; d = '기본 default 정책 글자(주석 · identity/entity/id/{{identity.entity.id}} · identity/entity/name/{{…}} · cubbyhole/* · sys/… · identity/oidc/provider/+/authorize) → 통과'; t = $POL_DEFAULT; end = '' }
+  @{ k = 'gc'; d = 'iac 정확 경로 read 규칙(여러 줄 HCL — 정확 경로가 eso-platform 의 glob deny 를 이긴다)'; t = (Def-Add @('path "kv/data/platform/grafana-cloud/iac" {', '    capabilities = ["read"]', '}')); end = 'STOP default-policy'; want = @('grafana-cloud 가 든 줄 1개 · 역슬래시가 든 줄 0개 · kv 경로 템플릿({{)이 든 줄 0개') }
+  @{ k = 'gc-upper'; d = '대문자 GRAFANA-CLOUD 경로(대소문자 무시로 본다 — fail-closed)'; t = (Def-Add @('path "kv/metadata/platform/GRAFANA-CLOUD/*" {', '    capabilities = ["list"]', '}')); end = 'STOP default-policy'; want = @('grafana-cloud 가 든 줄 1개 · 역슬래시가 든 줄 0개') }
+  @{ k = 'bs'; d = 'iac 경로의 - 를 역슬래시-u002d 로(HCL 이스케이프 — grafana-cloud 글자가 안 보이는 덮개)'; t = (Def-Add @(('path "kv/data/platform/grafana' + $BSC + 'u002dcloud/iac" {'), '    capabilities = ["read"]', '}')); end = 'STOP default-policy'; want = @('grafana-cloud 가 든 줄 0개 · 역슬래시가 든 줄 1개 · kv 경로 템플릿({{)이 든 줄 0개') }
+  @{ k = 'kvtpl'; d = 'kv 경로 템플릿(kv/data/platform/{{identity.entity.metadata.zone}}/iac — 요청 때 grafana-cloud 로 펼쳐질 수 있다)'; t = (Def-Add @('path "kv/data/platform/{{identity.entity.metadata.zone}}/iac" {', '    capabilities = ["read"]', '}')); end = 'STOP default-policy'; want = @('grafana-cloud 가 든 줄 0개 · 역슬래시가 든 줄 0개 · kv 경로 템플릿({{)이 든 줄 1개') }
+  @{ k = 'err'; d = 'default 정책 조회 403 → STOP read-error(default-policy)'; t = $POL_DEFAULT; mode = 'err'; end = 'STOP read-error(default-policy)'; want = @('default 정책 조회 exit=2', 'permission denied') }
+  @{ k = 'absent'; d = 'default 정책 없음(No value found — 내장 정책은 지울 수 없어 예상 밖) → STOP read-error(default-policy)'; t = $POL_DEFAULT; mode = 'absent'; end = 'STOP read-error(default-policy)'; want = @('default 정책 조회 exit=2', 'No value found at') }
+  @{ k = 'notstring'; d = 'default 의 data.policy 가 문자열 아님 → STOP read-error(default-policy)'; t = $POL_DEFAULT; mode = 'notString'; end = 'STOP read-error(default-policy)'; want = @('문자열이 아니다') } )
+$DfText = [ordered]@{}; foreach ($v in $DfVariants) { $DfText[[string]$v['k']] = [string]$v['t'] }
+# 하네스 자기 확인: 변형 글자가 겨냥한 조건 하나만 갖는다(기본 글자 + 더한 줄 — 조건 셋을 블록과 독립으로 센다)
+foreach ($v in $DfVariants) {
+  $tt = [string]$v['t']; $ls0 = @($tt -split "`r?`n")
+  $c3 = @(@($ls0 | Where-Object { $_.IndexOf('grafana-cloud', [StringComparison]::OrdinalIgnoreCase) -ge 0 }).Count, @($ls0 | Where-Object { $_.Contains($BSC) }).Count, @($ls0 | Where-Object { $_ -cmatch '(?i)"/?kv[^"]*\{\{' }).Count) -join ','
+  $w3 = switch ([string]$v['k']) { 'gc' { '1,0,0' } 'gc-upper' { '1,0,0' } 'bs' { '0,1,0' } 'kvtpl' { '0,0,1' } default { '0,0,0' } }
+  if (-not (SEq $c3 $w3)) { throw "하네스 결함: default 변형 $($v['k']) 의 조건 수 $c3(기대 $w3)" } }
+foreach ($bk in $Prof.Keys) {
+  $pf = $Prof[$bk]
+  $inp = PIn $pf $ROOT
+  foreach ($v in $DfVariants) {
+    $mode = 'ok'; if ($v.ContainsKey('mode')) { $mode = [string]$v['mode'] }
+    $want = @(); if ($v.ContainsKey('want')) { $want = @($v['want']) }
+    $s1 = [scriptblock]::Create("`$C['defaultText'] = [string]`$DfText['$($v['k'])']; `$C['defaultMode'] = '$mode'")
+    if ($v['end']) {
+      $post = [scriptblock]::Create("Check '정책 되읽기 eso-platform 1 · default 1 · 경로 판정 0(kv metadata · kv get 0) · 쓰기 0' ((Ev-Count 'vault:policy-read:$POLICY_PATH') -eq 1 -and (Ev-Count 'vault:policy-read:$DEFAULT_PATH') -eq 1 -and (Ev-First 'vault:meta-get') -lt 0 -and (Ev-First 'vault:kv-get') -lt 0 -and (Ev-First 'vault:put') -lt 0); Check '프롬프트 = root 토큰 하나(값 프롬프트 0)' (@(`$global:R['prompts']).Count -eq 1)")
+      Run-Case -Id "DF-$bk-$($v['k'])" -Desc "default 정책 — $($v['d']) → $($v['end'])(값을 묻지 않는다)" -Block $pf['b'] -Group 'DF' -Setup $s1 -Inputs $inp -End "$($pf['px'])$($v['end'])" -Want (@('OK   deny 확인') + $want) -Left (@($pf['tail']).Count) -ClipFirst -NoValues -Judge:(SEq $bk 'R') -Post $post }
+    else {
+      $post = [scriptblock]::Create("Check '정책 되읽기 eso-platform 1 · default 1(통과 뒤 경로 판정)' ((Ev-Count 'vault:policy-read:$POLICY_PATH') -eq 1 -and (Ev-Count 'vault:policy-read:$DEFAULT_PATH') -eq 1 -and (Ev-First 'vault:meta-get') -ge 0)")
+      Run-Case -Id "DF-$bk-$($v['k'])" -Desc "default 정책 — $($v['d'])" -Block $pf['b'] -Group 'DF' -Setup $s1 -Inputs $inp -End $pf['ok'] -Want @('OK   deny 확인', 'OK   default 정책 확인') -ClipFirst -Judge:(SEq $bk 'R') -Post $post } } }
 
 # ---------------------------------------------------------------- R(판정 · 쓰기 0 · 값 · 해시 미출력 · 경로마다 따로)
 function CaseR { param([string]$Id, [string]$Desc, [scriptblock]$Setup, [string]$End, [string[]]$Want = @(), [string[]]$NotWant = @(), [scriptblock]$Post = $null, [string[]]$Inputs = @($ROOT), [int]$Left = 0, [hashtable]$Env = @{})
   Run-Case -Id $Id -Desc $Desc -Block 'R' -Setup $Setup -Inputs $Inputs -End $End -Want $Want -NotWant $NotWant -Post $Post -Left $Left -Env $Env -Judge -ClipFirst -NoValues }
-$rOne = { Check '보안 입력 = root 토큰 1회(값 입력 0) · 정책 되읽기 1 · metadata 경로마다 1' ((Ev-Count 'read:secure') -eq 1 -and (Ev-Count 'vault:policy-read:') -eq 1 -and (Ev-Count "vault:meta-get:$KI") -eq 1 -and (Ev-Count "vault:meta-get:$KA") -eq 1) }
+$rOne = { Check '보안 입력 = root 토큰 1회(값 입력 0) · 정책 되읽기 eso-platform 1 · default 1 · metadata 경로마다 1' ((Ev-Count 'read:secure') -eq 1 -and (Ev-Count "vault:policy-read:$POLICY_PATH") -eq 1 -and (Ev-Count "vault:policy-read:$DEFAULT_PATH") -eq 1 -and (Ev-Count "vault:meta-get:$KI") -eq 1 -and (Ev-Count "vault:meta-get:$KA") -eq 1) }
 CaseR 'R-01' '두 경로 absent → r1gx=iac=absent alerting=absent · kv get 0' { } $R_ABSENT @('OK   deny 확인', "JUDGE $KI — absent", "JUDGE $KA — absent") -Post { & $rOne; Check 'absent 는 데이터를 읽지 않는다(kv get 0)' ((Ev-First 'vault:kv-get') -lt 0) }
 CaseR 'R-02' 'iac present v1 · alerting absent → iac=present(keys=token, version=1) · 값 · 해시 미출력' { Seed-Kv $C $KI (DI) 1 } 'r1gx=iac=present(keys=token, version=1) alerting=absent' -Post { & $rOne; Check 'kv get = iac 1회(키 이름만)' ((Ev-Count "vault:kv-get:$KI") -eq 1 -and (Ev-Count "vault:kv-get:$KA") -eq 0) }
 CaseR 'R-03' '두 경로 present(iac v1 · alerting v3) → 두 칸 present' { Seed-Kv $C $KI (DI) 1; Seed-Kv $C $KA (DA) 3 } 'r1gx=iac=present(keys=token, version=1) alerting=present(keys=discord_webhook_url, version=3)' -Post $rOne
@@ -1415,7 +1607,10 @@ function CaseW { param([string]$Id, [string]$Desc, [scriptblock]$Setup, [string]
   Run-Case -Id $Id -Desc $Desc -Block 'W' -Setup $Setup -Inputs $Inputs -End $End -Want $Want -NotWant $NotWant -Post $Post -Left $Left -Words $Words -Env $Env -ClipFirst -NoValues:$NoValues }
 $wPrompts = {
   $pr = @($global:R['prompts'])
-  Check '프롬프트 차례 = root 토큰 → token → discord_webhook_url(값은 deny 확인 · 경로 판정 뒤)' ($pr.Count -ge 3 -and ([string]$pr[0]).StartsWith('root 토큰', [StringComparison]::Ordinal) -and ([string]$pr[1]).StartsWith('token ', [StringComparison]::Ordinal) -and ([string]$pr[2]).StartsWith('discord_webhook_url ', [StringComparison]::Ordinal)) }
+  Check '프롬프트 차례 = root 토큰 → token → discord_webhook_url(값은 deny 확인 · 경로 판정 뒤)' ($pr.Count -ge 3 -and ([string]$pr[0]).StartsWith('root 토큰', [StringComparison]::Ordinal) -and ([string]$pr[1]).StartsWith($PROMPT_HEAD['token'], [StringComparison]::Ordinal) -and ([string]$pr[2]).StartsWith($PROMPT_HEAD['discord_webhook_url'], [StringComparison]::Ordinal))
+  # 보정 2026-12-17: 값 프롬프트가 무엇을 붙이는지 말한다(token = 역할 Admin 서비스 계정 토큰 · glsa_ · Viewer 계정 · Vault root 토큰이 아님 / webhook = Discord 채널 webhook URL · 경로)
+  $pmiss = @(); if ($pr.Count -ge 3) { for ($i = 1; $i -le 2; $i++) { $pk0 = $VKEYS[$i - 1]; foreach ($f in @($PROMPT_NEED[$pk0])) { if (-not ([string]$pr[$i]).Contains($f)) { $pmiss += "${pk0}: $f" } } } }
+  Check '값 프롬프트 글자 — token = Grafana 스택 서비스 계정 토큰(역할 Admin · glsa_ · Viewer joshuatech-grafana-viewer 아님 · Vault root 토큰 아님) · discord_webhook_url = Discord 채널 webhook URL · 경로' ($pr.Count -ge 3 -and $pmiss.Count -eq 0) (Short ($pmiss -join ' | ') 160) }
 $wGood = {
   & $wPrompts
   $pu = Puts
@@ -1493,6 +1688,12 @@ CaseV 'W-V-tok-lead' 'token 앞에 글자 하나(앵커 \A) → STOP shape(token
 CaseV 'W-V-tok-trail' 'token 뒤에 글자 하나(앵커 \z) → STOP shape(token)' 1 @{ token = ($TK + 'x') } 'w1gx=STOP shape(token)'
 CaseV 'W-V-tok-nonhex' 'token 검사 합에 16진 밖 글자(g) → STOP shape(token)' 1 @{ token = ($TK.Substring(0, $TK.Length - 1) + 'g') } 'w1gx=STOP shape(token)'
 CaseV 'W-V-tok-sep' 'token 검사 합 앞 구분이 - → STOP shape(token)' 1 @{ token = ($TK.Substring(0, 37) + '-' + $TK.Substring(38)) } 'w1gx=STOP shape(token)'
+# 글자 셋 고정(보정 2026-12-17): 길이 · 자리 수는 그대로 두고 글자 하나만 셋 밖으로 — 정규식 글자 셋을 넓히면(변이 mW-shape-tok-charset · -hook-idchar · -hook-hostdot)
+#   정적 $shape = $RE 단언만이 아니라 이 런타임 사례도 빨개진다
+$TK_US = $TK.Substring(0, 20) + '_' + $TK.Substring(21)
+$HK_ID_A = $HK_ID.Substring(0, 9) + 'a' + $HK_ID.Substring(10)
+if ($TK_US.Length -ne $TK.Length -or $TK_US.Substring(5, 32) -cnotmatch '\A[A-Za-z0-9]{15}_[A-Za-z0-9]{16}\z' -or $HK_ID_A.Length -ne $HK_ID.Length -or $HK_ID_A -cnotmatch '\A[0-9]{9}a[0-9]+\z' -or -not $HK.Contains('//discord.com/')) { throw '하네스 결함: 글자 셋 고정 사례 값의 길이 · 자리가 기대와 다르다' }
+CaseV 'W-V-tok-underscore' 'token 본문 32자 가운데 _(길이 같음 · 영숫자 밖 — 글자 셋 고정) → STOP shape(token)' 1 @{ token = $TK_US } 'w1gx=STOP shape(token)'
 CaseV 'W-V-hook-http' 'webhook http:// → STOP shape(discord_webhook_url)' 2 @{ discord_webhook_url = $HK.Replace('https://', 'http://') } 'w1gx=STOP shape(discord_webhook_url)'
 CaseV 'W-V-hook-discordapp' 'webhook 호스트 discordapp.com(옛 호스트) → STOP shape(discord_webhook_url)' 2 @{ discord_webhook_url = $HK.Replace('//discord.com/', '//discordapp.com/') } 'w1gx=STOP shape(discord_webhook_url)'
 CaseV 'W-V-hook-ptb' 'webhook 호스트 ptb.discord.com → STOP shape(discord_webhook_url)' 2 @{ discord_webhook_url = $HK.Replace('//discord.com/', '//ptb.discord.com/') } 'w1gx=STOP shape(discord_webhook_url)'
@@ -1508,6 +1709,8 @@ CaseV 'W-V-hook-tok81' 'webhook 토큰 81자 → STOP shape(discord_webhook_url)
 CaseV 'W-V-hook-tokdot' 'webhook 토큰에 . → STOP shape(discord_webhook_url)' 2 @{ discord_webhook_url = ($HK.Substring(0, $HK.Length - 5) + '.' + $HK.Substring($HK.Length - 4)) } 'w1gx=STOP shape(discord_webhook_url)'
 CaseV 'W-V-hook-upper' 'webhook 호스트 대문자 Discord.com(대소문자 구분 — -cnotmatch) → STOP shape(discord_webhook_url)' 2 @{ discord_webhook_url = $HK.Replace('//discord.com/', '//Discord.com/') } 'w1gx=STOP shape(discord_webhook_url)'
 CaseV 'W-V-hook-lead' 'webhook 앞에 글자 하나(앵커 \A) → STOP shape(discord_webhook_url)' 2 @{ discord_webhook_url = ('x' + $HK) } 'w1gx=STOP shape(discord_webhook_url)'
+CaseV 'W-V-hook-id-letter' 'webhook id 가운데 글자 하나(자리 수 같음 · 숫자 밖 — 글자 셋 고정) → STOP shape(discord_webhook_url)' 2 @{ discord_webhook_url = $HK.Replace("/$HK_ID/", "/$HK_ID_A/") } 'w1gx=STOP shape(discord_webhook_url)'
+CaseV 'W-V-hook-host-dot' 'webhook 호스트 discordXcom(점 자리에 다른 글자 — 정규식의 \. 고정) → STOP shape(discord_webhook_url)' 2 @{ discord_webhook_url = $HK.Replace('//discord.com/', '//discordXcom/') } 'w1gx=STOP shape(discord_webhook_url)'
 CaseV 'W-V-cross-hook-in-token' 'webhook URL 을 token 칸에(칸 바꿔 붙이기) → STOP shape(token)' 1 @{ token = $HK } 'w1gx=STOP shape(token)'
 CaseV 'W-V-cross-token-in-hook' '다른 서비스 계정 토큰(glsa_)을 webhook 칸에 → STOP shape(discord_webhook_url)' 2 @{ discord_webhook_url = [string]$VALX['token'] } 'w1gx=STOP shape(discord_webhook_url)'
 CaseV 'W-V-dup' '같은 클립보드를 두 번(token 을 webhook 칸에 또) → STOP duplicate(token,discord_webhook_url)(꼴보다 먼저)' 2 @{ discord_webhook_url = $TK } 'w1gx=STOP duplicate(token,discord_webhook_url)'
