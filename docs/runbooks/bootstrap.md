@@ -2526,6 +2526,87 @@ V(`v1-fga-observe.ps1`)는 컨트롤러가 agent-view kubeconfig로 실행한다
   | 실패 갈래를 썼다면(끝 줄 · 무엇 · 왜 · 사용자 확인 시각) | 없음(STOP · WAIT · FAIL 0 — ① absent → ② PASS → ③ present v1) |
   | 세션 끝 정리(컨트롤러 추가 행 — 2026-12-16) | **20:16 KST(11:16Z)** · 창 D · C(port-forward) · A(터널)를 닫은 뒤 판정(읽기만): `.vault-token` False · `VAULT_*` 없음 · `cloudflared` · `kubectl` 프로세스 0 · 캐시 토큰 파일 5 → 지우기(따로 친 블록): 클립보드 비움 · `*-token*` 삭제 → 0 |
 
+### T099 — Grafana IaC 자격 kv 시드(kv/platform/grafana-cloud/iac · alerting)
+
+> **라이브 전(T099 보정 2026-12-16 — 새 절).** 블록 정본 · 끝 줄 글자 · 하네스 결과 · 라이브에서만 확인되는 것은 [`specs/003-platform-foundation/design/t099-blocks/README.md`](../../specs/003-platform-foundation/design/t099-blocks/README.md)다. 키 계약은 [data-model §8](../../specs/003-platform-foundation/data-model.md) `kv/platform/grafana-cloud/iac` · `alerting` 행(T099 보정 2026-12-11 — 경로마다 키 하나 · 「ESO 밖」), 회전은 [secret-rotation.md](secret-rotation.md)다. 이 절은 선행 조건 · 창 · 차례 · apply 조건 · 실패 표 · 기록 칸이다.
+
+**목적**: `infra/grafana` 첫 apply 전에 운영자가 Vault KV v2(마운트 `kv`)에 Grafana 스택 서비스 계정 토큰(역할 Admin — `kv/platform/grafana-cloud/iac` 키 `token`)과 contact point의 Discord webhook(`kv/platform/grafana-cloud/alerting` 키 `discord_webhook_url`)을 한 번 넣는다. 두 경로는 「ESO 밖」이다 — `infra/grafana` OpenTofu만 읽는다(`token` = ephemeral 읽기 · `discord_webhook_url` = data 소스). 값은 운영자의 비밀번호 관리자에만 있고 저장소 · 이 문서 · 대화에는 없다. 옆 경로 `kv/platform/grafana-cloud`(T098 · ESO · Alloy)는 이 절의 블록이 읽지도 쓰지도 않는다.
+
+- **언제**: `infra/grafana` 첫 apply([그 README 「운영자 절차」](../../infra/grafana/README.md#운영자-절차plan--apply--에이전트는-실행하지-않는다)) **전**. 두 경로가 없으면 plan이 Vault 읽기에서 멈춘다.
+- **선행 조건 — deny 먼저**: `infra/vault` eso-platform의 `kv/data/platform/grafana-cloud/*` · `kv/metadata/platform/grafana-cloud/*` `["deny"]` 두 줄을 plan → 검토 → apply하고 정책을 되읽는다. 절차는 [infra/grafana/README.md 「운영자 준비물」 3](../../infra/grafana/README.md#운영자-준비물apply-전)이다(여기에 옮겨 적지 않는다). 블록 R · W도 경로 · 값을 보기 전에 같은 정책(`sys/policies/acl/eso-platform`)을 다시 읽어 두 줄을 확인한다 — 없거나 바뀌었으면 `STOP deny-missing`(값을 묻지 않는다 · 쓰기 0). deny 없이 값을 쓰면 ExternalSecret 하나로 Admin 토큰 · webhook이 K8s Secret이 될 수 있다(store `vault-platform`은 플랫폼 ns 12곳에 열려 있다).
+- **apply 조건**(T099 보정 2026-12-16 — R은 값 · 해시를 보지 않아 R 끝 줄 하나로는 저장 값이 비밀번호 관리자 값과 같은지 모른다 · 그 대조는 W만 한다): 컨트롤러는 ② W 끝 줄 `w1gx=PASS iac=<칸> alerting=<칸> readback=match`(칸 = `seeded(v1)` · `seeded(v1, response-lost)` · `present-same(version=<n>)`) 또는 `w1gx=SKIP iac=present-same(version=<n>) alerting=present-same(version=<m>)` **와** ③ R 끝 줄 `r1gx=iac=present(keys=token, version=<n>) alerting=present(keys=discord_webhook_url, version=<m>)`(② 칸이 `seeded(…)`이면 그 경로 판 = 1 · `present-same(version=<n>)`이면 그 n)을 함께 받기 전에는 `infra/grafana` 첫 apply를 진행시키지 않는다. 쓰기 뒤 STOP(`cas-rejected` · `race` · `unconfirmed` · `readback-*` 칸)이 있었던 세션은 사용자 판정 뒤에만 진행한다(`cas-rejected(own-values)`는 실패 표의 W 재실행 → 그 경로 `present-same(version=1)`이 그 판정을 대신한다). 첫 apply의 다른 선행(런북 앵커 main · 알림 정책 사전 확인)은 infra/grafana README 「운영자 절차」 그대로다.
+- **사전**(블록 밖):
+  1. 창 D마다 `vault-unseal.md` §0 「창 시작 체크리스트」(`SaveNothing` · 전사 없음 · 정책 키 · 모듈 로깅 실효 상태 0 · 클립보드 기록 0)를 한다 — 마지막 줄(`$env:KUBECONFIG`)은 건너뛴다(창 D는 kubectl을 쓰지 않는다). 설정 → 시스템 → 클립보드의 「여러 기기 간 동기화」가 꺼져 있는지 사람 눈으로 본다(블록은 동기화 값 이름을 확인하지 못해 `INFO clipboard-sync=unverified(…)`로 진행한다 — 블록 README §5).
+  2. 창 D: `Get-ChildItem Env: | Where-Object { $_.Name -like 'VAULT_*' } | Select-Object Name` 결과 없음(`VAULT_ADDR=http://127.0.0.1:18200` 하나만 허용 — 그 밖이면 블록이 멈춘다) · `Test-Path "$env:USERPROFILE\.vault-token"` = `False`.
+  3. 비밀번호 관리자: root 토큰 항목(시드는 root — T044 D4 · revoke는 T084 뒤) · Grafana 스택 서비스 계정(역할 Admin — infra/grafana README 「운영자 준비물」 1 · Viewer 계정 `joshuatech-grafana-viewer`와 다른 계정)의 토큰 — `glsa_` 접두 · Discord 채널 webhook URL(「운영자 준비물」 2 — `https://discord.com/api/webhooks/<id>/<token>` 꼴 · 쿼리 · 끝 `/` 없이 · `discordapp.com` · `ptb.` · `canary.` 호스트가 아닌 것). `glc_` 토큰(Access Policy — T098 Alloy)과 Vault 토큰(`hvs.`)은 이 두 경로에 넣지 않는다 — 블록이 멈춘다.
+- **창**(`vault-unseal.md` §0 창 표기):
+
+  | 창 | 무엇 | 언제 | 명령 · 확인 |
+  |---|---|---|---|
+  | A | cloudflared 터널(관리자 경로) | 세션 처음 → 끝 | `cloudflared access tcp --hostname k8s.joshuatech.dev --url 127.0.0.1:6443` |
+  | C | Vault port-forward(관리자 kubeconfig) | ① R → ② W → ③ R이 끝날 때까지 | `$kc = "$env:USERPROFILE\.kube\joshuatech-admin.yaml"` · `kubectl --kubeconfig $kc -n vault port-forward svc/vault 18200:8200`(`127.0.0.1` · IPv6 루프백 두 줄) |
+  | D | 블록 실행(비밀 취급) | **블록마다 새 창**(블록이 끝나면 닫는다 — 변수 · env가 그 프로세스와 함께 사라진다) | 위 「사전」 1 · 2 → `pwsh -NoProfile -File '<모노레포 절대 경로>\specs\003-platform-foundation\design\t099-blocks\<파일>'` — **절대 경로 파일 실행만** · 인자 0 · **블록을 붙여 넣지 않는다**(`<모노레포 절대 경로>` = 블록이 커밋된 체크아웃 — 상대 꼴은 창이 선 checkout · worktree의 블록을 돌린다) |
+
+- **차례**(정지점은 블록이 화면에 안내한다 — 가려진 입력 · 타자 단어 · 출력을 읽은 사람이 입력해야 다음으로 간다):
+
+  | 단계 | 블록 · 정지점 | 기대 끝 줄 | 다음 |
+  |---|---|---|---|
+  | ① 시드 전 판정 | R `r1-gx-kv-judge.ps1` — root 토큰(보안 입력) | `r1gx=iac=absent alerting=absent`(그 위에 `OK   deny 확인 — eso-platform: …` 줄 · `JUDGE …` 두 줄) | 두 칸이 `absent` · `present(…)`면 ②(present 칸은 W가 값을 대조한다 — 그 경로 쓰기 0) · `r1gx=STOP deny-missing`이면 선행 조건부터 · 그 밖 STOP · WAIT → 실패 표 |
+  | ② 시드 | W `w1-gx-kv-seed.ps1` — root 토큰(보안 입력) → 값 둘(`token` → `discord_webhook_url` — 보안 입력 · 프롬프트가 키 이름과 경로를 말한다 · deny 확인과 경로 판정 뒤에만 묻는다) → `seed`(absent 경로가 있을 때만 · 가려진다 · 대소문자 구분) | `w1gx=PASS iac=seeded(v1) alerting=seeded(v1) readback=match`(응답 유실 뒤 되읽기로 확인했으면 그 칸이 `seeded(v1, response-lost)` — 정상 완료와 같다) · ①에 present 칸이 있었으면 그 칸이 `present-same(version=<n>)` · 두 칸 모두 present면 `w1gx=SKIP iac=present-same(version=<n>) alerting=present-same(version=<m>)`(쓰기 0 · `seed` 정지점 없음) | ③ |
+  | ③ 시드 뒤 판정 | R(①과 같은 명령 · 새 창 D) — root 토큰 | `r1gx=iac=present(keys=token, version=<n>) alerting=present(keys=discord_webhook_url, version=<m>)`(② 칸이 `seeded(…)`이면 1 · `present-same(version=<n>)`이면 그 n) | 끝 줄 셋을 컨트롤러에게 붙인다 → 컨트롤러가 「apply 조건」으로 `infra/grafana` 첫 apply 판단 · 창 C 종료(Ctrl+C) · 세션 끝 정리 |
+
+  - W는 값을 붙여 넣을 때마다 클립보드를 비운다 — 칸마다 비밀번호 관리자에서 새로 복사한다. 각 칸은 넣는 즉시 판정한다: 빈 입력 · Vault 토큰(`hvs.`) · Access Policy 토큰(`glc_`) · 공백 · ASCII 밖 글자 · 앞 칸과 같은 값 · 꼴(`glsa_` 서비스 계정 토큰 · `https://discord.com/api/webhooks/…`)이 어긋나면 **그 칸에서 멈추고 아무것도 쓰지 않는다**(입력과 판정 사이 Vault 호출 0). root 토큰은 Vault 도달 · `cluster_name` = `vault-cluster-d3b29227`(이 클러스터의 Vault)을 본 뒤에만 묻고, 값 둘은 root 토큰 · deny 확인 · 경로 판정 뒤에만 묻는다.
+  - 쓰기는 iac → alerting 차례로 경로마다 한 번이다 — 한 경로가 어긋나면 다음 경로는 쓰지 않는다. FAIL · STOP 뒤 W를 다시 돌리면 이미 쓰인 경로는 `present-same(version=1)`로 건너뛰고 남은 경로만 쓴다(부분 재실행 — 블록 README §6 SC-04 · SC-05).
+  - 값 · 해시 · 토큰 · 정책 글자는 어디에도 나오지 않는다(화면 · 파일 · argv · 클립보드). 끝 줄 · `OK` · `JUDGE` · `SAME` · `DIFF` · `STOP` 줄에는 경로 · 키 이름 · 판 · 분류 · 줄 수만 있다 — 그 줄을 그대로 컨트롤러에게 붙인다.
+- **실패 시**(값 · 해시 · 토큰은 어디에도 붙이지 않는다 · `<…>` = 끝 줄 접두 `r1gx=` 또는 `w1gx=` · 「칸」 = 두 경로 꼴 `<…>STOP iac=<칸> alerting=<칸>` · `w1gx=FAIL iac=<칸> alerting=<칸>`의 한 칸 · 정확한 글자는 블록 README §4):
+
+  | 끝 줄 | 뜻 | 조치 |
+  |---|---|---|
+  | `<…>STOP pwsh-version` · `module-logging` · `args(<n>)` · `vault-token-file` · `vault-env` · `vault-cli-missing` · `vault-cli-not-application` | 창 · 도구 전제가 어긋남(아무것도 묻지 않았다 · Vault 호출 0) | 그 전제를 고친 새 창 D에서 다시. `args(<n>)`이면 실행 줄에 붙은 인자를 뺀다 — 인자에 값을 넣었다면 그 창을 닫고 사용자에게 보고 |
+  | `<…>STOP clipboard-history-on` · `clipboard-sync-on` | 클립보드 기록 · 기기 간 동기화 켜짐(값 · root 토큰은 묻지 않았다) | 설정 → 시스템 → 클립보드에서 끈 뒤 새 창에서 다시. **이미 root 토큰이나 Grafana 값(서비스 계정 토큰 · webhook URL)을 복사했다면 Win+V 기록 모두 지우기 · 동기화가 켜져 있었다면 노출 가능 — 사용자에게 보고**(root 회전은 사용자 판단 · 서비스 계정 토큰 · webhook 회전은 [secret-rotation.md](secret-rotation.md)) |
+  | `<…>STOP clipboard-unreadable` | 클립보드 설정 판독 불가 | 창 D 체크리스트로 기록 · 동기화가 꺼져 있는지 사람이 보고 원인을 고친 뒤 다시 |
+  | `<…>WAIT vault-unreachable` | Vault에 닿지 않음(5 s 뒤 1회 뒤 — root 토큰 · 값은 묻지 않았다 · 쓰기 0) | 창 C port-forward · 창 A 터널 확인 → 새 창에서 다시 |
+  | `<…>STOP vault-uninitialized` · `vault-sealed` · `vault-status` | Vault 상태 이상(root 토큰은 묻지 않았다) | `vault-unseal.md` §1 · §2 — 멈추고 보고 |
+  | `<…>STOP vault-identity` | 창 C 너머가 이 클러스터의 Vault(`cluster_name` = `vault-cluster-d3b29227`)가 아니다(root 토큰을 묻기 전 · 쓰기 0 — 블록이 받은 `cluster_name`을 STOP 줄에 낸다) | **멈추고** 보고 — root 토큰을 넣지 않는다 · 창 C의 kubeconfig · 컨텍스트를 확인한다 |
+  | `<…>STOP input-empty(root-token)` · `token-form` · `token-lookup` · `token-not-root` | root 토큰 입력이 비었거나 다른 항목(Grafana 값 포함 — `token-form`이면 Vault로 보내지 않았다) · root 아님 | 비밀번호 관리자의 root 토큰 항목을 확인하고 다시 · 거듭되면 보고 |
+  | `<…>STOP deny-missing` | eso-platform 정책에 grafana-cloud deny 두 줄이 없거나 바뀌었다(정책 없음 · 한 줄만 · capabilities 바뀜 · 두 번 · 그 하위를 덮는 다른 줄 · 한 줄 규칙 꼴이 아닌 줄 — 여러 줄 꼴 · 주석 · 이스케이프 · 보간 · 템플릿 — 포함 · 줄 꼴은 리뷰 보정 2026-12-16 — 경로를 읽지 않았다 · 값은 묻지 않았다 · 쓰기 0) | **멈춘다** — 선행 조건(infra/grafana README 「운영자 준비물」 3 — infra/vault plan → 검토 → apply · 되읽기)을 끝낸 뒤 ① R부터 다시. STOP 줄에는 꼴 밖 줄 수 · 어느 deny 줄 · 덮는 줄 수 · 정책 줄 수만 있다(정책 글자는 블록이 내지 않는다). deny가 apply됐는데도 「한 줄 규칙 꼴이 아닌 줄」이 0이 아니면 tofu 밖 변경일 수 있다 — `vault policy read eso-platform` 출력(정책 글자 — 비밀 아님)을 사람 눈으로 보고 컨트롤러에게 |
+  | `<…>STOP read-error(policy)` | 정책을 읽지 못했다(조회 오류 · 응답 해석 불가 — 재시도 0 · 쓰기 0) | 창 C · 터널 확인 뒤 ① R부터 다시 · 거듭되면 보고 |
+  | `<…>STOP iac=… alerting=…` — 판정 칸 `dead(version=<n>)` · `present-unexpected` · `read-error(metadata)` · `read-error(kv-get)` | 그 경로가 지워졌거나 파기됐거나 키 · 값 꼴이 다르거나 읽지 못했다(W는 값을 묻지 않았다 · 쓰기 0 · 다른 칸은 그 경로의 판정) | **덮어쓰지 않는다 · 되살리거나 지우지 않는다** — `read-error`면 창 C 확인 뒤 ① R부터 다시 · 그 밖은 버전 이력(값 없음)으로 누가 · 언제 썼는지 본 뒤 사용자 판정 |
+  | `w1gx=STOP input-empty(<키>)` · `charset(<키>)` · `duplicate(token,discord_webhook_url)` · `shape(<키>)` | 그 칸의 값이 비었거나 공백 · 보이지 않는 글자 · 1024자 초과 · 두 칸이 같다(같은 클립보드를 두 번) · 꼴이 틀렸다(칸 바꿔 붙이기 · 다른 항목 · 호스트 · 판 경로 · 쿼리) — 쓰기 0 | 비밀번호 관리자 항목을 고친 뒤 새 창에서 처음부터(값은 대화에 붙이지 않는다). 실제 값의 꼴이 블록 가정과 다른 것 같으면 **멈추고** 끝 줄만 컨트롤러에게(블록 꼴 보정 — 블록 README §7) |
+  | `w1gx=STOP vault-token-pasted(<키>)` · `access-policy-token(<키>)` | 그 칸에 Vault 토큰(`hvs.`) · Access Policy 토큰(`glc_` — T098 몫)을 붙였다 — 쓰기 0 | 비밀번호 관리자 항목을 확인하고 새 창에서 처음부터. 클립보드 기록이 꺼져 있었는지 다시 본다(켜져 있었다면 위 클립보드 줄과 같이 보고) |
+  | `w1gx=SKIP iac=present-same(version=<n>) alerting=present-same(version=<m>)` | 이미 같은 값 둘이 있다(쓰기 0 — 다시 돌린 것 · ① present 뒤의 값 대조) | 정상 — ③ R로 같은 판을 확인한다(「apply 조건」) |
+  | `w1gx=STOP iac=… alerting=…` — 칸 `present-different` | 이미 다른 값이 있다(그 경로 이름만 — 쓰기 0 · 다른 경로도 쓰지 않았다) | **첫 apply 금지**(사용자 판정 전) · **덮어쓰지 않는다** — 바꾸려는 것이면 회전 절차([secret-rotation.md](secret-rotation.md) 해당 행 — 경로마다 `vault kv put "-cas=<n>" <경로> -` · JSON stdin · 컨트롤러 보정 2026-12-16 · 리뷰 low)로 · 아니면 비밀번호 관리자 항목 확인 · 사용자 판정 |
+  | `w1gx=STOP aborted(seed)` | 정지점에서 `seed`가 아닌 입력(쓰기 0) | 다시 돌리면 된다 |
+  | `w1gx=STOP iac=… alerting=…` — 칸 `cas-rejected(own-values)` | put이 CAS로 거부됐지만 재판정 · 되읽기로 v1 = 이 실행의 값이다(기록된 첫 요청의 응답이 끊긴 뒤 같은 요청이 다시 가서 CAS에 걸린 꼴 · 덮어쓰기 0 · 다음 경로는 쓰지 않았다) | 새 창 D에서 ② W를 다시 돌린다 → 그 칸 `present-same(version=1)` · 남은 경로 시드 → `PASS …` · `SKIP …`이면 ③ R → 「apply 조건」 · 다른 끝 줄이면 **멈추고** 보고 |
+  | `w1gx=STOP iac=… alerting=…` — 칸 `cas-rejected` · `race` · `unconfirmed` | 판정과 쓰기 사이에 다른 기록자(CAS 거부 · 응답 유실 뒤 v1 값이 이 실행과 다름) 또는 기록 여부 · 주인 확인 불가(덮어쓰기 0 · 다시 쓰기 0 · 다음 경로 쓰기 0) | **첫 apply 금지** · **지우지 않는다** · 사용자에게 보고(다른 기록자 = 보안 사건 후보). 저장 값과 비밀번호 관리자 값의 대조는 새 창 D에서 ② W를 다시 돌려서 한다(present면 쓰기 0 — `present-same`이면 같은 값 · `present-different`면 다른 값 → 회전 절차 또는 사용자 판정). **대조용 재실행에서 `seed` 정지점이 나오면(다른 경로가 absent) `seed` 말고 아무 글자나 쳐서 멈춘다**(`w1gx=STOP aborted(seed)` · 쓰기 0 — 남은 경로 쓰기는 사용자 판정 뒤 · 컨트롤러 보정 2026-12-16 · 리뷰 low). ③ R은 판 · 키만 보고 같은 값인지 모른다 · `vault kv get`으로 값을 화면에 내지 않는다 |
+  | `w1gx=FAIL iac=… alerting=…` — 칸 `put-rejected(not-written)` | put이 거부됐고(CAS 거부 아님) 재판정에서 그 경로가 없다 = 쓰지 않았다(다음 경로도 쓰지 않았다 · 앞 칸이 `seeded(v1)`이면 그 경로는 쓰였다) | 원인(권한 · 연결)을 확인한 뒤 ② W 다시 — 쓰인 경로는 `present-same(version=1)`로 건너뛴다 |
+  | `w1gx=STOP iac=… alerting=…` — 칸 `readback-unread` · `readback(keys)` · `readback(hash)` · `readback(version)` | 쓴 뒤 되읽기가 실패했거나 어긋남(지우지 않았다 · 다시 쓰지 않았다 · 다음 경로 쓰기 0) | **첫 apply 금지** · **지우지 않는다** — 값 대조는 위 줄처럼 새 창 D의 ② W 재실행(present면 쓰기 0 · `seed` 정지점이 나오면 `seed` 말고 다른 글자로 멈춘다) · 판 · 키는 ③ R · 사용자 판정 |
+  | `<…>STOP error(<단계>)` | 예상 밖 예외(오류 글자는 끝 줄 **아래** — 블록은 catch 없이 `finally`가 끝 줄을 먼저 낸다) | 멈추고 끝 줄 · 오류 첫 줄과 함께 보고(오류 글자에 값이 없는지 붙이기 전에 본다) |
+
+- **세션 끝 정리**(운영자 — `.claude/rules/infra.md` 「`jt-ops` key rules」 · `vault-unseal.md` §0 창 종료 체크리스트): 창 D는 블록마다 닫았다. 창 C를 Ctrl+C로 닫는다.
+
+  ```powershell
+  Set-Clipboard -Value $null                       # 블록을 창 닫기로 끝냈을 수 있다 — 비운 뒤 Win+V 로 기록이 비었는지 본다
+  Test-Path "$env:USERPROFILE\.vault-token"         # False
+  Remove-Item Env:VAULT_TOKEN, Env:VAULT_ADDR -ErrorAction SilentlyContinue
+  # 창 A 터널 리스너 종료 뒤 캐시 토큰 삭제
+  Get-Process cloudflared -ErrorAction SilentlyContinue | Select-Object Id, StartTime   # 0줄 — 남았으면 그 창에서 Ctrl+C 또는 Stop-Process -Id <Id>
+  Remove-Item "$env:USERPROFILE\.cloudflared\*-token*" -ErrorAction SilentlyContinue
+  ```
+
+- **기록 칸**(실행 뒤 컨트롤러가 채운다 — 날짜 · 시각(KST, Z 병기) · 끝 줄만 · 값 · 해시 · 토큰 · 정책 글자는 적지 않는다):
+
+  | 항목 | 값 |
+  |---|---|
+  | 선행 — infra/vault plan(기대 `vault_policy.this["eso-platform"]` 1건 update in-place · 0 to destroy) · 검토 · apply · `vault policy read eso-platform` 되읽기 · 시각 | — |
+  | 사전 — 창 D 체크리스트 · 창 C 수립 시각 · `VAULT_*` 없음 · 클립보드 동기화 꺼짐(사람 눈) | — |
+  | ① R — `INFO vault CLI` 줄 · `OK   Vault 도달 …` 줄 · `OK   deny 확인 …` 줄 · `JUDGE …` 두 줄 · 끝 줄 · 시각 | — |
+  | ② W — `OK   값 2 …` 줄 · `PLAN …` 줄(absent 경로가 있을 때) · 끝 줄(`w1gx=PASS …` 또는 `w1gx=SKIP …`) · 시각 | — |
+  | ③ R — 끝 줄(②와 같은 판) · 시각 · 컨트롤러가 「apply 조건」 판단에 쓴 끝 줄 둘(② · ③)과 시각 | — |
+  | 실패 갈래를 썼다면(끝 줄 · 무엇 · 왜 · 사용자 확인 시각) | — |
+  | 만료 · 회전 캘린더(컨트롤러 보정 2026-12-16 · 리뷰 low) — 스택 서비스 계정 토큰 만료일(발급 때 1년으로 지정 · 날짜만) · Discord webhook 생성일 → [secret-rotation.md](secret-rotation.md) 캘린더 행 갱신(값 · 토큰 없음) | — |
+  | 세션 끝 정리 | — |
+
 ## §5 v1 삭제 기록
 
 (T104–T105에서 작성)

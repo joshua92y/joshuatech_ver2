@@ -18,6 +18,9 @@
 #   - README 운영자 선행 조건: deny apply · 정책 되읽기가 값 쓰기보다 먼저(readme-pre-1) · 첫 apply 전 판정 = 슬러그 집합(runbook_url
 #     13개마다 origin/main 판 incident-response.md에 `#### <slug>` 정확히 하나) · 읽기 전용 블록 · apply 블록과 분리(readme-pre-2) ·
 #     NodeMemoryHigh 노드 조인 라이브 실측 항목(readme-live-1 — 조인이 비면 경보가 조용히 OK)
+#   - README kv 시드 · 시험 알림(T099 보정 2026-12-16): 값 쓰기 항목 = T099 운영자 블록 쌍(specs/003-platform-foundation/design/t099-blocks/ — 파일 둘 실재) ·
+#     런북 bootstrap.md §4 T099 링크 · 「apply 조건」 · 운영자 절차의 kv 시드 선행 줄(readme-pre-3) · 운영자 절차 다음 절 「첫 apply 뒤 시험 알림」(UI 경로 VD ·
+#     이메일 · Discord 각 한 번 · 못 받으면 다시 apply 0 · provisioned contact point 를 UI 에서 고치지 않는다 — readme-test-1)
 #   - README 운영자 절차(readme-op-1..8 · T099 보정 2026-12-16): 창 시작 체크리스트 = docs/runbooks/vault-unseal.md §0 제목으로 가리킴(옛
 #     infra/vault/backend.tf 머리 절차 0 아님 — 1) · root 토큰 줄 = §0 절대 규칙 1 꼴(.TrimEnd + 다음 줄 클립보드 비우기 — 2) · -flag=value는
 #     따옴표(절대 규칙 3 — 3) · plan 블록과 apply 블록 분리 + 정지점(요약 넷 = 개수 줄 · 주소 줄 · contact point 가림 줄 · 2)의
@@ -136,6 +139,17 @@ $ReadmeHiddenBlockFrags = [string[]]@(
     '스크래치 실측(tofu 1.12.6 · grafana 4.45.2) — 실제 plan 확인(VD)', '「contact point 가림 아님」')
 # 정지점 요약 4 = 2) plan 블록이 plan 줄 뒤에 찍는 비밀 아닌 확인 줄(contact point 이메일 주소는 plan에서 가려진다). 이 접두로 시작하는 코드 줄.
 $ReadmeAlertEmailEcho = '"alert_email=$env:TF_VAR_alert_email'
+# README 운영자 준비물 4 = kv 시드 블록 쌍(readme-pre-3 · T099 보정 2026-12-16): 값 쓰기 항목이 블록 폴더 · 파일 둘 · 런북 bootstrap.md §4 T099 절 ·
+# 「apply 조건」을 가리키고, 그 파일 · 제목이 저장소에 있다. 운영자 절차에도 같은 링크 + 「apply 조건」 줄이 신원 확인 블록(1))보다 앞에 있다.
+$ReadmeSeedBlockDir = 'specs/003-platform-foundation/design/t099-blocks/'
+$ReadmeSeedBlockFiles = [string[]]@('r1-gx-kv-judge.ps1', 'w1-gx-kv-seed.ps1')
+$BootstrapT099Heading = '### T099 — Grafana IaC 자격 kv 시드(kv/platform/grafana-cloud/iac · alerting)'
+$ReadmeSeedRunbookLink = '](../../docs/runbooks/bootstrap.md#t099--grafana-iac-자격-kv-시드kvplatformgrafana-cloudiac--alerting)'
+# README 첫 apply 뒤 시험 알림(readme-test-1 · T099 보정 2026-12-16): 운영자 절차 다음 절 · UI 경로 VD 표지 · 이메일과 Discord 각 한 번 · 못 받으면 다시 apply 0 ·
+# provisioned contact point 를 UI 에서 고치지 않는다. 조각은 README 원문 그대로(ordinal).
+$ReadmeTestSection = '## 첫 apply 뒤 시험 알림(운영자 · UI — 에이전트는 실행하지 않는다)'
+$ReadmeTestFrags = [string[]]@('`/alerting/notifications`', '`jt-platform`', '시험 알림 화면 경로는 공식 문서 기준 — 실제 화면 확인(VD)', '이메일 1번 · Discord 1번',
+    '도착하지 않으면 다시 apply하지 않는다', 'UI에서 고치지 않는다', '`alert_email`')
 
 # Invoke-TofuIsolated env 격리 증명(iso-env-1 · fix-r2 N6): 부모에 잠시 두는 합성 이름. 자식에서 전부 없어야 한다.
 # 실제 자격 이름(VAULT_TOKEN · GRAFANA_AUTH 등)은 건드리지 않는다 — VAULT_ · GRAFANA_ 접두는 합성 이름으로만 본다.
@@ -957,6 +971,49 @@ function Invoke-StackCases($stack, $ctx) {
         }
         New-Case 'readme-pre-2' ($problems.Count -eq 0) "README 운영자 절차: 첫 apply 전 판정 = 슬러그 집합(alert-rules.json runbook_url 13개 · origin/main 판에 '#### <slug>' 정확히 하나) · 읽기 전용 블록 · apply 블록과 다른 블록이고 그보다 앞 — $($problems -join ' / ')"
     }
+    Invoke-Group 'readme-pre-3' {
+        # 값 쓰기는 손 명령이 아니라 T099 운영자 블록 쌍(R → W → R)으로 한다 — 쓰기 항목(4)이 블록 폴더 · 파일 둘 · 런북 절 링크 · 「apply 조건」을 가리키고,
+        # 블록 파일 둘과 런북 제목이 저장소에 있다. 운영자 절차에는 같은 링크와 「apply 조건」이 든 줄이 신원 확인 블록(1))보다 앞에 정확히 하나 있다.
+        $problems = [Collections.Generic.List[string]]::new()
+        $items = Get-NumberedItems (Get-MdSection $readme '## 운영자 준비물(apply 전)')
+        $w = @($items | Where-Object { $_.Contains('`kv/platform/grafana-cloud/iac` — 키 `token`', [StringComparison]::Ordinal) })
+        if ($w.Count -ne 1) { $problems.Add("값 쓰기 항목 $($w.Count)개(1)") }
+        else {
+            foreach ($need in @('`' + $ReadmeSeedBlockDir + '`') + @($ReadmeSeedBlockFiles | ForEach-Object { '`' + $_ + '`' }) + @($ReadmeSeedRunbookLink, '「apply 조건」')) {
+                if (-not $w[0].Contains($need, [StringComparison]::Ordinal)) { $problems.Add("값 쓰기 항목에 없음: $need") }
+            }
+        }
+        foreach ($f in $ReadmeSeedBlockFiles) {
+            if (-not (Test-Path -LiteralPath (Join-Path $repo ($ReadmeSeedBlockDir + $f)) -PathType Leaf)) { $problems.Add("블록 파일 없음: $ReadmeSeedBlockDir$f") }
+        }
+        $bsPath = Join-Path $repo 'docs/runbooks/bootstrap.md'
+        $bs = if (Test-Path -LiteralPath $bsPath -PathType Leaf) { [string[]]([IO.File]::ReadAllText($bsPath, [Text.UTF8Encoding]::new($false)) -split "\r?\n") } else { [string[]]@() }
+        if ((Get-LineCount $bs $BootstrapT099Heading) -ne 1) { $problems.Add("docs/runbooks/bootstrap.md에 제목 [$BootstrapT099Heading]이 정확히 하나가 아니다") }
+        $op = [string[]](Get-Arr (Get-MdSection $readme '## 운영자 절차(plan · apply — 에이전트는 실행하지 않는다)'))
+        $opHit = @(for ($i = 0; $i -lt $op.Count; $i++) { if ($op[$i].Contains($ReadmeSeedRunbookLink, [StringComparison]::Ordinal) -and $op[$i].Contains('「apply 조건」', [StringComparison]::Ordinal)) { $i } })
+        $idAt = @(for ($i = 0; $i -lt $op.Count; $i++) { if ($op[$i].Contains($ReadmeSealHttpCmd, [StringComparison]::Ordinal)) { $i } })
+        if ($opHit.Count -ne 1) { $problems.Add("운영자 절차에 런북 링크 + 「apply 조건」 줄 $($opHit.Count)개(1)") }
+        elseif ($idAt.Count -lt 1 -or $opHit[0] -ge $idAt[0]) { $problems.Add('운영자 절차의 kv 시드 선행 줄이 신원 확인 블록(1))보다 앞이 아니다') }
+        New-Case 'readme-pre-3' ($problems.Count -eq 0) "README 운영자 준비물 4(값 쓰기) = T099 시드 블록 쌍(폴더 · 파일 둘 실재) · 런북 bootstrap.md §4 T099 · 「apply 조건」 · 운영자 절차 선행 줄 — $($problems -join ' / ')"
+    }
+    Invoke-Group 'readme-test-1' {
+        # 첫 apply 뒤 시험 알림(운영자 · UI): 운영자 절차 바로 다음 절이고, UI 경로 VD 표지 · 이메일 · Discord 각 한 번 · 못 받으면 다시 apply 0 · provisioned contact point 를
+        # UI 에서 고치지 않는다는 조각이 모두 있다. 절 안에는 코드 블록이 없다(운영자 절차 5)가 절의 마지막 코드 블록이라는 readme-op-6 과 겹치지 않게 따로 둔 절).
+        $problems = [Collections.Generic.List[string]]::new()
+        $lines = [string[]]($readme -split "\n" | ForEach-Object { $_.TrimEnd() })
+        $h2 = @(for ($i = 0; $i -lt $lines.Count; $i++) { if ($lines[$i].StartsWith('## ', [StringComparison]::Ordinal)) { $i } })
+        $iOp = @($h2 | Where-Object { Test-Same $lines[$_] '## 운영자 절차(plan · apply — 에이전트는 실행하지 않는다)' })
+        $iT = @($h2 | Where-Object { Test-Same $lines[$_] $ReadmeTestSection })
+        if ($iT.Count -ne 1) { $problems.Add("절 [$ReadmeTestSection] $($iT.Count)개(1)") }
+        elseif ($iOp.Count -ne 1 -or [Array]::IndexOf([int[]]$h2, [int]$iT[0]) -ne [Array]::IndexOf([int[]]$h2, [int]$iOp[0]) + 1) { $problems.Add('시험 알림 절이 운영자 절차 바로 다음 ## 절이 아니다') }
+        else {
+            $sec = [string[]](Get-Arr (Get-MdSection $readme $ReadmeTestSection))
+            $secText = $sec -join "`n"
+            foreach ($need in $ReadmeTestFrags) { if (-not $secText.Contains($need, [StringComparison]::Ordinal)) { $problems.Add("시험 알림 절에 없음: $need") } }
+            if (@($sec | Where-Object { $_.StartsWith('```', [StringComparison]::Ordinal) }).Count -gt 0) { $problems.Add('시험 알림 절에 코드 블록이 있다') }
+        }
+        New-Case 'readme-test-1' ($problems.Count -eq 0) "README 첫 apply 뒤 시험 알림(UI · 이메일 · Discord 각 한 번 · VD 표지 · 다시 apply 0 · UI에서 고치지 않는다) — $($problems -join ' / ')"
+    }
     Invoke-Group 'readme-live-1' {
         $problems = [Collections.Generic.List[string]]::new()
         $r = Get-Rule 'NodeMemoryHigh'
@@ -1346,6 +1403,13 @@ $Regressions = @(
     @{ Id = 'reg-readme-op-hidden-vd'; File = 'README.md'; Find = '스크래치 실측(tofu 1.12.6 · grafana 4.45.2) — 실제 plan 확인(VD)'; Replace = '스크래치 실측(tofu 1.12.6 · grafana 4.45.2)'; Expect = @('readme-op-4') }
     @{ Id = 'reg-readme-op-email-echo'; File = 'README.md'; Find = ("`n" + $ReadmeAlertEmailEcho); Replace = ("`n" + '# ' + $ReadmeAlertEmailEcho); Expect = @('readme-op-4') }
     @{ Id = 'reg-readme-op-email-bullet'; File = 'README.md'; Find = ("`n" + '- `alert_email=` 줄'); Replace = ("`n" + '- 이메일 확인 줄'); Expect = @('readme-op-4') }
+    # T099 보정 2026-12-16(readme-pre-3 · readme-test-1): 값 쓰기 = T099 블록 쌍 · 「apply 조건」 · 운영자 절차 선행 줄 · 첫 apply 뒤 시험 알림 절
+    @{ Id = 'reg-readme-seed-dir'; File = 'README.md'; Find = '`specs/003-platform-foundation/design/t099-blocks/`'; Replace = '`specs/003-platform-foundation/design/t098-blocks/`'; Expect = @('readme-pre-3') }
+    @{ Id = 'reg-readme-seed-apply'; File = 'README.md'; Find = '「apply 조건」(W'; Replace = '「머지 조건」(W'; Expect = @('readme-pre-3') }
+    @{ Id = 'reg-readme-seed-op'; File = 'README.md'; Find = '의 「apply 조건」을 채운 뒤에만 1)로 간다'; Replace = '의 조건을 채운 뒤에만 1)로 간다'; Expect = @('readme-pre-3') }
+    @{ Id = 'reg-readme-test-vd'; File = 'README.md'; Find = '시험 알림 화면 경로는 공식 문서 기준 — 실제 화면 확인(VD)'; Replace = '시험 알림 화면 경로는 공식 문서 기준'; Expect = @('readme-test-1') }
+    @{ Id = 'reg-readme-test-both'; File = 'README.md'; Find = '이메일 1번 · Discord 1번'; Replace = '이메일 1번'; Expect = @('readme-test-1') }
+    @{ Id = 'reg-readme-test-reapply'; File = 'README.md'; Find = '도착하지 않으면 다시 apply하지 않는다'; Replace = '도착하지 않으면 다시 apply한다'; Expect = @('readme-test-1') }
 )
 
 function Invoke-RegressionCases($stack, $ctx) {

@@ -29,14 +29,16 @@ Grafana Cloud 스택(`https://joshuatech.grafana.net/`)의 대시보드 3 · 알
 
 ## 운영자 준비물(apply 전)
 
-1. 스택 Grafana 서비스 계정(역할 Admin — research OBSERVABILITY-D10)과 토큰을 만든다. Viewer 계정(`joshuatech-grafana-viewer` — T096 검사용)과는 다른 계정이다.
+1. 스택 Grafana 서비스 계정(역할 Admin — research OBSERVABILITY-D10)과 토큰을 만든다. Viewer 계정(`joshuatech-grafana-viewer` — T096 검사용)과는 다른 계정이다. 토큰은 **만료일을 지정해** 발급한다(1년 — `docs/runbooks/secret-rotation.md` 정책 · 만료 Never 금지) — 그 날짜(값 아님)는 시드 세션 뒤 런북 §4 T099 기록 칸과 회전 캘린더에 적는다(컨트롤러 보정 2026-12-16 · 리뷰 low).
 2. Discord 채널 webhook을 만든다.
 3. 선행 조건 — Vault deny 먼저(T099 보정 2026-12-11 · 리뷰 F1): `infra/vault/policies.tf`의 `eso-platform`에 `kv/data/platform/grafana-cloud/*` · `kv/metadata/platform/grafana-cloud/*` `["deny"]` 두 줄이 있다. `infra/vault`를 plan(기대: `vault_policy.this["eso-platform"]` 1건 update in-place · 0 to destroy) → 검토 → apply하고, `vault policy read eso-platform`으로 정책을 되읽어 그 deny 두 줄이 보인 **뒤에만** 4로 간다.
    - 이유: store `vault-platform`은 플랫폼 ns 12곳에 열려 있어, deny 없이 값을 쓰면 ExternalSecret 하나로 Admin 토큰 · webhook이 K8s Secret이 된다(data-model §8 「ESO 밖」).
    - glob `grafana-cloud/*`는 하위 경로만 덮는다 — Alloy가 ESO로 읽는 `kv/platform/grafana-cloud` 자체는 그대로 읽힌다(시험 `vault-deny-1`).
-4. 두 값을 Vault kv v2(마운트 `kv`)에 쓴다 — 값은 화면 · argv · 파일 · 클립보드에 내지 않는다(JSON stdin · `-cas=0`, 저장소의 다른 운영자 블록과 같은 꼴):
+   - 4의 블록 R · W도 값을 묻기 전에 같은 정책(`sys/policies/acl/eso-platform`)을 다시 읽어 deny 두 줄을 확인한다 — 줄마다 앞뒤 공백을 지우고 공백 연속을 한 칸으로 정규화한 뒤 세 가지를 본다. ① 모든 줄이 한 줄 규칙 꼴(`path "<경로>" { capabilities = [...] }` · 경로 = 영숫자 · `_` · `.` · `/` · `-`와 끝 `*` 하나)이다 — 주석 · 이스케이프 · 보간 · 템플릿 · 여러 줄 꼴이 든 줄은 꼴 밖이다. ② deny 두 줄이 각각 정확히 한 번 있다. ③ `grafana-cloud`가 든 다른 줄이 0이다. 하나라도 어긋나면 `STOP deny-missing`이다(값을 묻지 않는다 · T099 보정 2026-12-16 · 줄 꼴 = 리뷰 보정 2026-12-16 — 근거는 블록 README §1).
+4. 두 값을 Vault kv v2(마운트 `kv`)에 쓴다 — 운영자 블록 쌍 `specs/003-platform-foundation/design/t099-blocks/`(`r1-gx-kv-judge.ps1` 판정 → `w1-gx-kv-seed.ps1` 시드 → `r1-gx-kv-judge.ps1` 판정)으로만 한다. 창 · 차례 · 끝 줄 · 실패 표 · 기록 칸은 [bootstrap.md §4 T099](../../docs/runbooks/bootstrap.md#t099--grafana-iac-자격-kv-시드kvplatformgrafana-cloudiac--alerting)다(T099 보정 2026-12-16). 값은 보안 입력으로만 받고 화면 · argv · 파일 · 클립보드에 내지 않는다(JSON stdin · `-cas=0`):
    - `kv/platform/grafana-cloud/iac` — 키 `token`
    - `kv/platform/grafana-cloud/alerting` — 키 `discord_webhook_url`
+   - 첫 apply는 그 절의 「apply 조건」(W 끝 줄 `w1gx=PASS …` 또는 `w1gx=SKIP …` + 같은 판의 R 끝 줄 `r1gx=iac=present(…) alerting=present(…)`)을 채운 뒤에만 한다.
 5. plan을 돌리는 Vault 토큰에는 위 두 경로의 `read`와 child 토큰용 `auth/token/create`가 필요하다.
 
 ## 운영자 절차(plan · apply — 에이전트는 실행하지 않는다)
@@ -44,6 +46,8 @@ Grafana Cloud 스택(`https://joshuatech.grafana.net/`)의 대시보드 3 · 알
 에이전트의 이 스택 검증은 `tests/scripts/grafana-config.tests.ps1`(정적 계약 · `fmt -check` · backend.tf를 뺀 임시 사본의 `init -backend=false` · `validate`)까지다.
 
 흐름(T099 보정 2026-12-16): 첫 apply 전 확인 둘(알림 정책 사전 확인 · 런북 앵커 판정 — 둘 다 읽기 전용) → 1) 창 시작 · Vault 신원 확인 → 2) 토큰 · init · plan → 정지점(요약을 컨트롤러에 붙이고 「plan 확인됨」을 기다린다) → 3) apply → 4) 확인 plan → 5) 창 종료. 변경은 plan → 검토 → apply 순서다(`.claude/rules/infra.md`) — 검토받지 않은 plan은 apply하지 않는다. 블록은 저장소 루트에서 번호 순서대로 하나씩 붙여 넣고, 출력이 기대값인지 본 뒤에 다음 블록으로 간다.
+
+kv 시드 선행(T099 보정 2026-12-16 · 첫 apply 전): 「운영자 준비물」 4의 블록 쌍으로 두 경로를 시드하고 [bootstrap.md §4 T099](../../docs/runbooks/bootstrap.md#t099--grafana-iac-자격-kv-시드kvplatformgrafana-cloudiac--alerting)의 「apply 조건」을 채운 뒤에만 1)로 간다 — 두 경로가 없으면 2)의 plan이 Vault 읽기에서 멈춘다(provider의 ephemeral 읽기와 data 소스가 두 경로를 읽는다).
 
 알림 정책 사전 확인(읽기 전용 · 첫 apply 전 — T099 보정 2026-12-16): `grafana_notification_policy`는 조직의 알림 정책 트리 **전체**를 대체한다(위 「알림 규칙」). 그래서 첫 apply 전에 스택 UI(`https://joshuatech.grafana.net/`)에서 아래 세 화면을 보고, 스택 기본값 말고 다른 것이 하나라도 있으면 멈추고 컨트롤러에 알린다 — 그대로 apply하면 그 정책 트리가 사라진다. 화면 경로와 기본값은 공식 문서 기준 — 실제 화면 확인(VD).
 
@@ -126,6 +130,16 @@ Test-Path "$env:USERPROFILE\.vault-token"   # False
 
 - 상태 파일에는 Discord webhook URL이 남는다(contact point 속성 · Vault data 소스 — provider에 write-only 속성이 없다). 서비스 계정 토큰은 ephemeral이라 남지 않는다.
 - 정례 plan은 0 destroy여야 한다(.claude/rules/infra.md).
+
+## 첫 apply 뒤 시험 알림(운영자 · UI — 에이전트는 실행하지 않는다)
+
+T099 보정 2026-12-16. 운영자 절차의 첫 apply(블록 3) 뒤 확인 plan(블록 4)이 `No changes.`이면, contact point `jt-platform`의 두 통합(이메일 · Discord)이 실제로 전달되는지 시험 알림을 이메일 1번 · Discord 1번 보내 본다. 시험 알림 화면 경로는 공식 문서 기준 — 실제 화면 확인(VD).
+
+1. 스택 UI(`https://joshuatech.grafana.net/`) → Alerts & IRM → Alerting → Contact points(`/alerting/notifications`)에서 `jt-platform`을 연다. OpenTofu가 만든(provisioned) contact point라 편집 화면이 잠겨 있을 수 있다 — UI에서 고치지 않는다(고치면 다음 plan에 차이가 난다).
+2. 통합마다 시험 전송(판에 따라 「Test」 단추 또는 더보기 메뉴)으로 기본 시험 알림을 보낸다 — 이메일 통합 한 번, Discord 통합 한 번.
+3. 확인: `alert_email` 주소에 시험 메일이, Discord 채널에 시험 메시지가 몇 분 안에 온다. 도착하지 않으면 다시 apply하지 않는다 — 어느 통합이 안 왔는지만 컨트롤러에 알린다(메일 주소 · webhook 값은 붙이지 않는다).
+4. 시험 전송 단추가 없거나 provisioned라 막혀 있으면 멈추고 그 화면 이름만 컨트롤러에 알린다 — 다른 경로(API · 임시 contact point)는 컨트롤러가 정한다.
+5. 컨트롤러에 알리는 꼴(예): `시험 알림: 이메일 도착 · Discord 도착(KST 시각)`
 
 ## 라이브 실측(T096 인계)
 
