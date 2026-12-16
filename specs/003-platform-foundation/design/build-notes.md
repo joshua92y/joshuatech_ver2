@@ -6336,3 +6336,11 @@ cert-manager는 TXT 조회 **전에** `followCNAMEs`를 돌린다. 그래서 이
 - **인계**: 회차 2(G-PR2 머지 뒤 · T099 apply 전 · 사용자 동석 — prom-* · logs-1 PASS 기대 · prom-11 두 지표로 DJ-T096-1 판정 · obs pvc-1 · usage 지표 이름(줄이 '...'로 끝나면 Explore에서 같은 질의)) · 회차 3(T099 apply 뒤 — rules-3 state · health · isPaused 글자 · 실제 그룹의 `groupNextToken` · mute-1) · sentry-1 = T100 뒤 · traces-1 = G-PR3/4 뒤 · `infra/grafana/README.md` 「라이브 실측(T096 인계)」 1–3 = prom-10 자동 · 4(대시보드 stat 패널 둘) = T099 첫 apply 뒤 / T102 · T102 tester가 초록을 본다 · VD-7 보강(비차단) = 다음 날 청구 Visualization ≤ 1 재확인.
 - **위험 표 후보**: relay 빈 outbox 루프 정지 미감지(DJ-T096-11) · local-path PVC 사용량 감시 공백(DJ-T096-2) · obs usage-names 4000자(이름 약 78개 넘으면 잘림 — '...'로 보임).
 - **학습 로그**: `content/tmp/003-t096/2026-12-15.md` · `2026-12-16.md`.
+
+## 진행 중 과제 메모 — 2026-12-16(T098 · T099 · T082 · tick 없음 · 상태 정본 = 각 `.superpowers/<task>/decisions-controller.md`)
+
+- **T098**: kv 시드 블록 쌍 `ed95d0c`(t098-blocks R · W · 하네스 164 사례 / 단언 6,394 · 변이 44/44 · 런북 §4 T098 · vault-unseal 행 · 회전 캘린더 Alloy 토큰 만료 Never → 캘린더 강제 · 다음 2027-09-02) → **라이브 시드(사용자 동석 19:41–20:16 KST)** ① `r1gc=absent` → ② `w1gc=PASS kv/platform/grafana-cloud v1 keys=7 readback=match` → ③ `r1gc=present(…, version=1)` = G-PR1 머지 조건 충족 · 기록 `93631e5`(런북 기록 칸 · 블록 README §7 「라이브 결과」). 리뷰가 잡은 하네스 결함(자식 env 「이름=값」 결과 파일 기록 → 실행 세션 자격이 스크래치에 평문) → 허용 목록 · SELF-canary로 고침 · 스크래치 삭제. gitops G-PR1 README 머지 전 확인 = 블록 끝 줄 두 개 · 18200(`42d98d6` 로컬). 관찰: 하위 LIST 정보 줄 「판독 불가(exit=2)」(가설 — T099 블록 빌드가 CLI 소스로 확인 · 고침).
+- **T099**: README 운영자 절차 보정 `56b0f8e`(결함 8 · plan이 contact point email · discord 블록을 통째로 가림 → 가림 줄 + `alert_email=` 줄 · plan 파일 평문 webhook 삭제 · 종료 블록 저장소 루트 확인 · grafana-config 138/0). 시드 블록(`iac` · `alerting` — deny 확인이 값 입력보다 먼저) 빌드 진행 중(워크플로 `wf_7cb0fe4e-6dd`).
+- **T082**: PR-1이 `bootstrap/argocd` 주석 한 줄로 관문 `need`가 된 것을 되돌려 PR-2로 옮김(gitops `3e1235f` 로컬 · 사용자 결정) · 런북 cosign v3.1.6 준비물 행 + 설계 C-14 보정 `a4c0ea8`. 재기반 전 전체 자기검사를 미리 돌리는 중(T082 PR-1 · T098 G-PR2 — `.superpowers/selftest-1216/`).
+- **push**: `2072198..a4c0ea8` · `a4c0ea8..93631e5`(둘 다 사용자 확인 · PR #2 CI 전부 pass).
+- **학습 로그**: `content/tmp/003-t098/2026-12-16.md` · `003-t099/2026-12-16.md` · `003-t082/2026-12-16.md`.
