@@ -4,7 +4,7 @@
 # Exit 0 = all pass, 1 = failures. 외부 테스트 프레임워크 없음(tests/scripts/workers-usage-tests.tests.ps1과 같은 구조).
 # 배치 이유: 러너 tests/platform/run-platform-tests.ps1은 자기 폴더의 *.tests.ps1을 발견·실행하므로 이 파일은 tests/scripts/에 둔다.
 #
-# 무엇을 지키나(tasks.md T096 · quickstart US7(T096 보정 2026-12-15) · 결정 DJ-T096-1…5 · plan §Observability 표 · T099 infra/grafana):
+# 무엇을 지키나(tasks.md T096 · quickstart US7(T096 보정 2026-12-15) · 결정 DJ-T096-1…5 · DJ-T096-10 · plan §Observability 표 · T099 infra/grafana):
 #   - 토큰(GRAFANA_VIEWER_TOKEN)이 없으면 Grafana 단언 19개 SKIP(PASS 아님) · SENTRY_READ_TOKEN이 없으면 sentry-1 SKIP · 둘 다 없으면 curl 호출 0 · exit 0.
 #   - 토큰이 glsa_ 꼴이 아니면(glc_ Cloud Access Policy 토큰 혼동) · GRAFANA_URL이 infra/grafana/variables.tf 정규식과 다르면 Grafana 단언 FAIL · 전송 0.
 #   - 토큰은 argv · 임시 파일 · 출력 어디에도 없다 — Authorization 헤더는 curl의 stdin(-H @-)으로만(가짜 curl이 호스트별 기대 토큰과 대조 ·
@@ -24,6 +24,14 @@
 #   - r2(2026-12-15 재리뷰 「커밋 가능」 · Low 넷) 추가: isPaused 없음 · null · 불리언 아님 = [env](N1 · OF7-8…11) · Loki values가 배열 아님 = [env]
 #     (N3 · OF4-7) · usage-2 수집량 시리즈 없음 = 소유 과제 T098 [gate](L9 · OF9-3…5) · quickstart Cloudflare 줄 CPU p95 = T095(N2 · OS09) ·
 #     재리뷰 M2 부분 경로 케이스 O97–O99 → O16–O18.
+#   - r3(2026-12-16 라이브 회차 1 · DJ-T096-10) 추가: 지표 수집이 하나도 없으면 사용량 데이터 소스가 grafanacloud_instance_active_series를 0이
+#     아니라 아예 내지 않는다 → usage-1 빈 결과 = 소유 과제 T098 판정 · 두 원인(아직 지표 수집 없음 · 사용량 지표 이름이 다름)을 함께 적는다
+#     (O19 회차 1 출력 줄 단위 재현 · O20 T098 체크 뒤 그냥 FAIL · OF9-6…10) · obs usage-names 질의를 grafanacloud_(instance|logs|traces)_로
+#     넓힘(O04-4 · O04-10 · O19-3 · O20-3). O05는 사용량 시리즈가 있는 변형으로 남는다.
+#   - r3 리뷰(2026-12-16) 추가: obs usage-names 줄만 4000자까지 싣는다 — 넓힌 질의로 instance 이름이 ordinal 정렬 앞쪽에 와서, 600자에서
+#     자르면 뒤쪽 logs · traces 이름(DJ-T096-4 확정용 · 회차 2는 수집 뒤)이 사라진다(O21 — instance 16 + logs/traces 4 = 600자 넘는 줄 전부 ·
+#     4001자 목록 = 앞 4000자 + '...'). 다른 줄의 600자 상한과 O19 회차 1 재현 줄은 그대로다. O19-4: stderr가 비어 있다(녹취는 콘솔 —
+#     stdout과 stderr를 함께 담으므로 stdout만 대조하면 stderr에 더한 줄을 놓친다).
 #
 # 방식 1 — E2E 케이스(O*): 케이스마다 임시 픽스처(%TEMP%/obstest-<guid>)에 하네스 사본(repo/tests/platform/observability.tests.ps1) ·
 #   repo/infra/grafana/alert-rules.json(실물 사본 또는 변형) · repo/specs/003-platform-foundation/tasks.md(합성 — 미체크 · 체크 · 0줄 · 2줄) ·
@@ -37,7 +45,8 @@
 # 자기 점검 SELF-home: 실제 프로필의 .kube · .cloudflared 목록(이름 + LastWriteTimeUtc만 — 내용은 열지 않는다)을 실행 앞뒤로 비교한다.
 #
 # 환경 변수: OBSERVABILITY_HARNESS_SCRIPT(변이 시험 — 요약 줄에 ' (script override: …)') · OBSERVABILITY_HARNESS_TESTS_ONLY(쉼표 목록 — ' (filtered: …)').
-# 실행 시간: 가짜 curl 호출 하나가 pwsh 한 번(약 0.4–0.8초) — 무거운 실행(호출 29번) 16개 → 전체 약 6–8분(CPU 혼잡 시 더).
+# 실행 시간: 가짜 curl 호출 하나가 pwsh 한 번(약 0.4–0.8초) — 무거운 실행(호출 29번) 17개(r3: O19 추가 · O20은 호출 7번 · r3 리뷰: O21은 호출 7번
+#   실행 두 번) → 전체 약 6–8분(CPU 혼잡 시 더).
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
@@ -299,11 +308,15 @@ $lokiSel = '{namespace="jt-prod",app="identity-admin"}'
 $tempoQ = '{resource.service.name="identity-admin"}'
 $tempoProdQ = '{resource.service.name="identity-admin" && resource.k8s.namespace.name="jt-prod"}'
 $qActive = 'sum(grafanacloud_instance_active_series)'
+$mActive = 'grafanacloud_instance_active_series'
 $mLogs = 'grafanacloud_logs_instance_bytes_received_per_second'
 $mTraces = 'grafanacloud_traces_instance_bytes_received_per_second'
 $qLogs = "sum(avg_over_time($mLogs[30d])) * 2592000"
 $qTraces = "sum(avg_over_time($mTraces[30d])) * 2592000"
-$qNames = 'count by (__name__) ({__name__=~"grafanacloud_(logs|traces)_.+"})'
+# r3(DJ-T096-10): usage-1 지표 이름도 확정하도록 grafanacloud_instance_*를 더한 질의(가짜 curl은 이 글자 그대로를 라우팅 키로 받는다)
+$qNames = 'count by (__name__) ({__name__=~"grafanacloud_(instance|logs|traces)_.+"})'
+# 라이브 회차 1(2026-12-16)에 옛 질의(logs|traces)가 돌려준 사용량 지표 이름 둘(수집 전 — 수집량 지표는 아직 없었다)
+$liveUsageNames = @('grafanacloud_logs_instance_query_bytes:rate5m', 'grafanacloud_traces_instance_queries_per_second')
 
 function Rule([string]$name, [string]$state = 'inactive', [string]$health = 'nodata', $url = $null, $alerts = @(), $paused = $false) {
     $u = if ($null -ne $url) { [string]$url } else { $prefix + (Kebab $name) }
@@ -377,11 +390,13 @@ function New-Routes {
     $r[(KUsage $qActive)] = Resp (Cnt '4321')
     $r[(KUsage $qLogs)] = Resp (Cnt '12340000000')
     $r[(KUsage $qTraces)] = Resp (Cnt '1200000000')
-    $r[(KUsage $qNames)] = Resp (Vec @((S '1' ([ordered]@{ __name__ = $mLogs })), (S '1' ([ordered]@{ __name__ = $mTraces }))))
+    # r3: 넓힌 질의의 응답에 grafanacloud_instance_* 이름이 섞여 온다(정렬 전 순서 — 출력은 ordinal 정렬)
+    $r[(KUsage $qNames)] = Resp (Vec @((S '1' ([ordered]@{ __name__ = $mLogs })), (S '1' ([ordered]@{ __name__ = $mTraces })), (S '1' ([ordered]@{ __name__ = $mActive }))))
     $r[$KSentry] = Resp (Sentry @((Ev 'e1' @((Tag 'level' 'error'), (Tag 'request_id' 'r-1'))), (Ev 'e2' @((Tag 'level' 'error')))))
     return $r
 }
-# 빨강 상태(T098 머지 · T099 apply · T100 전): 모든 시리즈 · 로그 · 트레이스 · 규칙 그룹 · mute timing · Sentry 이벤트가 비어 있다. 사용량은 실제 값.
+# 빨강 상태(T098 머지 · T099 apply · T100 전): 모든 시리즈 · 로그 · 트레이스 · 규칙 그룹 · mute timing · Sentry 이벤트가 비어 있다. 사용량은 실제 값
+#   (사용량 시리즈가 있는 변형 — 수집이 하나도 없는 라이브 회차 1의 모양은 New-LiveRound1Routes · r3).
 function New-EmptyRoutes {
     $r = New-Routes
     foreach ($k in @($r.Keys)) {
@@ -392,6 +407,17 @@ function New-EmptyRoutes {
     $r[$KRules] = Resp (Groups @((RGroup 'other-group' @((Rule 'SomeoneElse')) 'Other Folder')))
     $r[$KMute] = Resp (Mutes @())
     $r[$KSentry] = Resp '[]'
+    return $r
+}
+# 라이브 회차 1(2026-12-16 · r3 · DJ-T096-10)의 응답 모양: 어디에도 수집이 없는 스택 — New-EmptyRoutes에 더해 사용량 데이터 소스도
+#   grafanacloud_instance_active_series와 로그 · 트레이스 수집량 시리즈를 내지 않는다(값 0인 시리즈가 아니라 빈 벡터). usage-names 질의는
+#   그때 보인 이름 둘만 돌려준다(정렬 전 순서를 뒤집어 둔다 — 출력은 ordinal 정렬). 이 응답은 모형 가정이다: 회차 1은 옛 질의(logs|traces)를
+#   보냈으므로 넓힌 질의(instance 포함)의 실제 응답은 수집 전에도 grafanacloud_instance_* 이름을 더 담을 수 있다 — 회차 2 판독은 상태 줄 20개 ·
+#   끝 줄을 이 케이스와 대조하고 obs usage-names 줄은 VD 기록으로만 본다.
+function New-LiveRound1Routes {
+    $r = New-EmptyRoutes
+    foreach ($q in @($qActive, $qLogs, $qTraces)) { $r[(KUsage $q)] = Resp $EmptyVec }
+    $r[(KUsage $qNames)] = Resp (Vec @((S '1' ([ordered]@{ __name__ = $liveUsageNames[1] })), (S '1' ([ordered]@{ __name__ = $liveUsageNames[0] }))))
     return $r
 }
 
@@ -621,7 +647,56 @@ function Want-Pass([string]$id) {
 }
 $obsPvc0 = 'count(kubelet_volume_stats_capacity_bytes) = 0 (record only -- PvcUsageHigh input; 0 = local-path volumes report no kubelet volume stats, accepted gap DJ-T096-2: NodeDiskLow covers the node root FS)'
 $obsProd0 = '{resource.service.name="identity-admin" && resource.k8s.namespace.name="jt-prod"}: 0 trace(s) in the last 24 h (record only -- prod OTLP export starts after G-PR4)'
-$obsNames = "$mLogs, $mTraces (usage metrics visible to this token -- VD DJ-T096-4)"
+$obsNames = "$mActive, $mLogs, $mTraces (usage metrics visible to this token -- VD DJ-T096-4)"
+# r3: 라이브 회차 1(2026-12-16) 3단계 실행 출력 — .superpowers/t096/live/2026-12-16-round1.md 코드 블록을 글자 그대로 옮겼다(토큰 입력 줄 제외).
+#   O19는 이 가운데 usage-1 줄 하나만 새 [gate] 줄로 바꿔 전체 출력과 줄 단위로 대조한다(나머지 22줄 · 빈 줄 · 끝 줄은 그대로).
+$liveRound1Text = @'
+FAIL prom-1: [gate] until T098 (0 series for kube_node_status_allocatable{resource="memory"}; T098 unchecked in tasks.md)
+FAIL prom-2: [gate] until T098 (0 series for outbox_oldest_pending_seconds{namespace="jt-prod"}; T098 unchecked in tasks.md)
+FAIL prom-3: [gate] until T098 (0 series for platform_backup_last_success_timestamp; T098 unchecked in tasks.md)
+FAIL prom-4: [gate] until T098 (0 series for vault_core_unsealed; T098 unchecked in tasks.md)
+FAIL prom-5: [gate] until T098 (0 series for cnpg_collector_last_available_backup_timestamp; T098 unchecked in tasks.md)
+FAIL prom-6: [gate] until T098 (0 series for certmanager_certificate_expiration_timestamp_seconds; T098 unchecked in tasks.md)
+FAIL prom-7: [gate] until T098 (0 series for argocd_app_info; T098 unchecked in tasks.md)
+FAIL prom-8: [gate] until T098 (0 series for outbox_pending and outbox_dead_total; T098 unchecked in tasks.md)
+FAIL prom-9: [gate] until T098 (0 series for platform_backup_last_success_timestamp{component=~"k3s|vault"}; T098 unchecked in tasks.md)
+FAIL prom-10: [gate] until T098 (0 series for the node_uname_info join -- infra/grafana/README.md live checks 1-3; T098 unchecked in tasks.md)
+FAIL prom-11: [gate] until T098 (0 series for cnpg_collector_last_available_backup_timestamp and barman_cloud_cloudnative_pg_io_last_available_backup_timestamp; T098 unchecked in tasks.md)
+obs pvc-1: count(kubelet_volume_stats_capacity_bytes) = 0 (record only -- PvcUsageHigh input; 0 = local-path volumes report no kubelet volume stats, accepted gap DJ-T096-2: NodeDiskLow covers the node root FS)
+FAIL logs-1: [gate] until T098 (0 log lines for {namespace="jt-prod",app="identity-admin"} in the last 15 min; T098 unchecked in tasks.md)
+FAIL traces-1: [gate] until T098 (0 traces for {resource.service.name="identity-admin"} in the last 24 h; T098 unchecked in tasks.md)
+obs traces-prod: {resource.service.name="identity-admin" && resource.k8s.namespace.name="jt-prod"}: 0 trace(s) in the last 24 h (record only -- prod OTLP export starts after G-PR4)
+FAIL rules-1: [gate] until T099 (rule group jt-platform not found -- 0 of 13 rules; T099 unchecked in tasks.md)
+FAIL rules-2: [gate] until T099 (rule group jt-platform not found -- 0 of 13 rules; T099 unchecked in tasks.md)
+FAIL rules-3: [gate] until T099 (rule group jt-platform not found -- 0 of 13 rules; T099 unchecked in tasks.md)
+FAIL mute-1: [gate] until T099 (0 mute timings -- k3s-upgrade-window not found; T099 unchecked in tasks.md)
+FAIL usage-1: 0 series for sum(grafanacloud_instance_active_series) (usage data source)
+FAIL usage-2: [gate] until T098 (0 series for grafanacloud_logs_instance_bytes_received_per_second and grafanacloud_traces_instance_bytes_received_per_second -- no log/trace ingestion yet, or the usage metric name differs (VD DJ-T096-4; see the obs usage-names line); T098 unchecked in tasks.md)
+obs usage-names: grafanacloud_logs_instance_query_bytes:rate5m, grafanacloud_traces_instance_queries_per_second (usage metrics visible to this token -- VD DJ-T096-4)
+FAIL sentry-1: [gate] until T100 (0 events for joshtech/joshtech-admin in the last 24 h; T100 unchecked in tasks.md)
+
+0 passed, 20 failed, 0 skipped
+'@
+$liveRound1Recorded = @(($liveRound1Text -replace "`r", '') -split "`n")
+$liveUsage1Old = 'FAIL usage-1: 0 series for sum(grafanacloud_instance_active_series) (usage data source)'
+# DJ-T096-10: 빈 결과의 <무엇> — usage-2(r2 L9)와 같은 꼴로 두 원인을 적는다
+$liveUsage1What = "0 series for $qActive -- no metric ingestion yet, or the usage metric name differs (VD DJ-T096-4; see the obs usage-names line)"
+$liveUsage1Gate = "[gate] until T098 ($liveUsage1What; T098 unchecked in tasks.md)"
+$liveRound1Want = @($liveRound1Recorded | ForEach-Object { if (Test-Same $_ $liveUsage1Old) { "FAIL usage-1: $liveUsage1Gate" } else { $_ } })
+$liveObsNames = "$($liveUsageNames -join ', ') (usage metrics visible to this token -- VD DJ-T096-4)"
+# 두 줄 목록의 차이(줄 번호 · 받은 줄 · 기대 줄) — 같으면 빈 목록
+function Get-LineDiffs($got, $want) {
+    $got = @($got); $want = @($want)
+    $d = @()
+    for ($i = 0; $i -lt [Math]::Max($got.Count, $want.Count); $i++) {
+        $g = if ($i -lt $got.Count) { [string]$got[$i] } else { $null }
+        $w = if ($i -lt $want.Count) { [string]$want[$i] } else { $null }
+        if ($null -eq $g -or $null -eq $w -or -not (Test-Same $g $w)) { $d += "line $($i + 1): got [$(if ($null -eq $g) { '<none>' } else { $g })] want [$(if ($null -eq $w) { '<none>' } else { $w })]" }
+    }
+    return $d
+}
+# ordinal 정렬 사본(시험 대상 obs usage-names의 List.Sort(StringComparer.Ordinal)과 같은 순서 · r3 리뷰 O21)
+function Get-OrdinalSorted([string[]]$a) { $l = [Collections.Generic.List[string]]::new([string[]]@($a)); $l.Sort([StringComparer]::Ordinal); return $l.ToArray() }
 function Want-Empty([string]$id) {
     switch -CaseSensitive ($id) {
         'prom-1' { return @('T098', "0 series for $selAlloc") }
@@ -717,8 +792,12 @@ try {
         Assert 'O04-8: every instant query (17 Prometheus + 4 usage) carries only query= (no client-clock time=)' ($qCalls.Count -eq 21 -and $badQ.Count -eq 0) "instant calls=$($qCalls.Count), with other params=$($badQ.Count) [$((@($badQ | Select-Object -First 2 | ForEach-Object { $_['params'] })) -join ' || ')]"
         $sentryCalls = @($calls | Where-Object { $_['key'].StartsWith($sHost, [StringComparison]::Ordinal) })
         Assert 'O04-9: one Sentry call to https://sentry.io/ (statsPeriod=24h) with the Sentry token' ($sentryCalls.Count -eq 1 -and (Test-Same $sentryCalls[0]['argv'][-1] "https://$sHost/api/0/projects/joshtech/joshtech-admin/events/")) "sentry calls=[$($sentryCalls | ForEach-Object { $_['argv'][-1] })]"
+        # r3(DJ-T096-10): usage-names 질의는 grafanacloud_instance_*도 덮는다 — 가짜 curl이 받은 query= 글자 그대로 · 그 응답의 instance 이름이 기록 줄에 온다
+        $un = @($calls | Where-Object { $_['key'].StartsWith((KUsage 'count by (__name__)'), [StringComparison]::Ordinal) })
+        $unQ = if ($un.Count -eq 1) { Get-Param $un[0] 'query' } else { $null }
+        Assert 'O04-10: [r3] one usage-names call whose query= is the widened grafanacloud_(instance|logs|traces)_ query; the instance name reaches the obs line' ($un.Count -eq 1 -and (Test-Same $unQ $qNames) -and (Has-Text ((Get-Obs $r 'usage-names') -join ' || ') $mActive)) "calls=$($un.Count) query=[$unQ] obs=[$((Get-Obs $r 'usage-names') -join ' || ')]"
     }
-    Test-Case 'O05' 'red signature before T098/T099/T100 (everything empty, owner tasks unchecked) -> [gate] until T098 / T099 / T100 lines; usage-1/usage-2 PASS; exit 1' {
+    Test-Case 'O05' 'red signature variant with usage series present (everything else empty, owner tasks unchecked) -> [gate] until T098 / T099 / T100 lines; usage-1/usage-2 judged normally (PASS); exit 1 -- the nothing-ingested variant (live round 1) is O19' {
         $d = New-Fixture (New-EmptyRoutes)
         $r = Invoke-Harness $d
         Assert-Run 'O05' $r $d
@@ -957,6 +1036,85 @@ try {
         Assert 'O18-1: 20 PASS' ($r.code -eq 0 -and (Test-Same (Get-Summary $r) '20 passed, 0 failed, 0 skipped')) (Format-Result $r)
         $k = @(Get-Keys $d)
         Assert 'O18-2: no proxy call with uid-prom-other; datasources once' (@($k | Where-Object { Has-Text $_ 'uid-prom-other' }).Count -eq 0 -and @($k | Where-Object { Test-Same $_ $KDs }).Count -eq 1) "got [$($k -join ' || ')]"
+    }
+    # O19–O20: r3(2026-12-16 라이브 회차 1 · DJ-T096-10) — 수집 전 사용량 데이터 소스는 활성 시리즈를 0이 아니라 아예 내지 않는다
+    Test-Case 'O19' 'live round 1 replay (2026-12-16, r3 DJ-T096-10): nothing ingested anywhere (the usage data source returns no active-series and no ingest series -- absent, not 0), owners T098/T099/T100 unchecked, Sentry token set -> the recorded output line for line except usage-1 = [gate] until T098 naming both causes; end line "0 passed, 20 failed, 0 skipped"; exit 1; the widened usage-names query is the one sent' {
+        $st = @($liveRound1Recorded | ForEach-Object { $mm = [regex]::Match($_, '\A(PASS|FAIL|SKIP) (?<id>[a-z0-9-]+): '); if ($mm.Success) { $mm.Groups['id'].Value } })
+        $ob = @($liveRound1Recorded | Where-Object { $_.StartsWith('obs ', [StringComparison]::Ordinal) })
+        Assert 'O19-0: fixture = the recorded transcript (25 lines: 20 status lines in id order, 3 obs lines, a blank line, the end line; the old usage-1 line occurs exactly once)' ((Test-SeqEqual $st $allIds) -and $ob.Count -eq 3 -and $liveRound1Recorded.Count -eq 25 -and @($liveRound1Recorded | Where-Object { Test-Same $_ $liveUsage1Old }).Count -eq 1 -and (Test-Same $liveRound1Recorded[23] '') -and (Test-Same $liveRound1Recorded[24] '0 passed, 20 failed, 0 skipped')) "ids=[$($st -join ',')] obs=$($ob.Count) lines=$($liveRound1Recorded.Count)"
+        $d = New-Fixture (New-LiveRound1Routes)
+        $r = Invoke-Harness $d
+        Assert-Run 'O19' $r $d
+        Assert 'O19-1: exit 1, end line "0 passed, 20 failed, 0 skipped"' ($r.code -eq 1 -and (Test-Same (Get-Summary $r) '0 passed, 20 failed, 0 skipped')) (Format-Result $r)
+        Assert-IdExact 'O19-usage-1: [r3] no active-series series, T098 unchecked -> [gate] until T098 naming both causes (DJ-T096-10)' $r 'usage-1' 'FAIL' @($liveUsage1Gate)
+        foreach ($l in $liveRound1Want) {
+            $m = [regex]::Match($l, '\A(?<s>PASS|FAIL|SKIP) (?<id>[a-z0-9-]+): (?<d>.*)\z')
+            if ($m.Success -and -not (Test-Same $m.Groups['id'].Value 'usage-1')) { Assert-IdExact "O19-$($m.Groups['id'].Value) = the live line" $r $m.Groups['id'].Value $m.Groups['s'].Value @($m.Groups['d'].Value) }
+            $o = [regex]::Match($l, '\Aobs (?<id>[a-z0-9-]+): (?<t>.*)\z')
+            if ($o.Success) { Assert "O19-obs-$($o.Groups['id'].Value) = the live line" (Test-SeqEqual (Get-Obs $r $o.Groups['id'].Value) @($o.Groups['t'].Value)) "got [$((Get-Obs $r $o.Groups['id'].Value) -join ' || ')]" }
+        }
+        $diffs = @(Get-LineDiffs (Get-Lines $r) $liveRound1Want)
+        Assert 'O19-2: the whole output = the recorded transcript with only the usage-1 line replaced (line for line -- nothing added, dropped or reordered)' ($diffs.Count -eq 0) "$($diffs.Count) line(s) differ: $((@($diffs | Select-Object -First 5)) -join ' || ')"
+        $keys = @(Get-Keys $d); $want = @(Expected-Keys)
+        Assert "O19-3: the $($want.Count) expected calls in order -- the usage-names call is the widened grafanacloud_(instance|logs|traces)_ query" (Test-SeqEqual $keys $want) "got [$($keys -join ' || ')]"
+        Assert 'O19-4: stderr is empty (the live transcript is the console -- stdout and stderr together)' ([string]::IsNullOrEmpty($r.err)) (Format-Result $r)
+    }
+    Test-Case 'O20' 'T098 ticked but still nothing ingested (r3 DJ-T096-10): active-series series absent with T098 checked -> plain FAIL "T098 is checked in tasks.md but ..." naming both causes, never [gate]; usage-2 likewise; T099 lines keep [gate]; no Sentry token -> end line "0 passed, 19 failed, 1 skipped"' {
+        # 호출을 7번으로 줄인다: prom · logs · traces uid는 꼴이 틀린 값(보내지 않는다 — 그 13줄은 이 케이스의 관심 밖) · 사용량 uid와 네임스페이스는 env로 준다
+        $d = New-Fixture (New-LiveRound1Routes) (New-Tasks '- [X] T098')
+        $r = Invoke-Harness $d @{ SENTRY_READ_TOKEN = $null; GRAFANA_PROM_UID = 'not/a-uid'; GRAFANA_LOGS_UID = 'not/a-uid'; GRAFANA_TRACES_UID = 'not/a-uid'; GRAFANA_USAGE_UID = 'uid-usage'; GRAFANA_NAMESPACE = 'stacks-123456' }
+        Assert-Run 'O20' $r $d
+        Assert-IdExact 'O20-usage-1: [r3] T098 checked, active series still absent -> plain FAIL naming both causes' $r 'usage-1' 'FAIL' @("T098 is checked in tasks.md but $liveUsage1What")
+        Assert-IdExact 'O20-usage-2: T098 checked, ingest series still absent -> plain FAIL naming both causes (r2 L9)' $r 'usage-2' 'FAIL' @("T098 is checked in tasks.md but 0 series for $mLogs and $mTraces -- no log/trace ingestion yet, or the usage metric name differs (VD DJ-T096-4; see the obs usage-names line)")
+        foreach ($id in @('rules-1', 'rules-2', 'rules-3', 'mute-1')) { $w = Want-Empty $id; Assert-IdExact "O20-$id [gate] until T099 (still unchecked)" $r $id 'FAIL' @("[gate] until $($w[0]) ($($w[1]); $($w[0]) unchecked in tasks.md)") }
+        Assert-IdExact 'O20-prom-1: malformed uid -> not sent (out of scope here)' $r 'prom-1' 'FAIL' @('GRAFANA_PROM_UID is not a data source uid (expected [A-Za-z0-9_-]{1,64}) -- not sent')
+        Assert-IdExact 'O20-sentry-1 SKIP' $r 'sentry-1' 'SKIP' @($skipSentry)
+        Assert 'O20-1: no "[gate] until T098" line at all' (@(Get-Lines $r | Where-Object { Has-Text $_ '[gate] until T098' }).Count -eq 0) (Format-Result $r)
+        Assert 'O20-2: obs usage-names = the live names (sorted)' (Test-SeqEqual (Get-Obs $r 'usage-names') @($liveObsNames)) "got [$((Get-Obs $r 'usage-names') -join ' || ')]"
+        Assert 'O20-3: calls = version, rules, mute and the 4 usage queries (widened usage-names query; nothing for the malformed uids, no settings, no Sentry)' (Test-SeqEqual (Get-Keys $d) @('version', $KRules, $KMute, (KUsage $qActive), (KUsage $qLogs), (KUsage $qTraces), (KUsage $qNames))) "got [$((Get-Keys $d) -join ' || ')]"
+        Assert 'O20-4: exit 1, end line "0 passed, 19 failed, 1 skipped"' ($r.code -eq 1 -and (Test-Same (Get-Summary $r) '0 passed, 19 failed, 1 skipped')) (Format-Result $r)
+    }
+    # O21: r3 리뷰(2026-12-16) — 넓힌 usage-names 질의는 grafanacloud_instance_* 이름을 ordinal 정렬 앞쪽에 둔다. 기록 줄을 600자에서 자르면
+    #   뒤쪽 logs · traces 이름(DJ-T096-4 확정용 — 회차 2는 수집 뒤)이 사라지므로 이 줄만 4000자까지 싣는다(넘치면 '...'로 보이게 자른다).
+    #   실행 두 번 · 각 호출 7번(O20과 같은 env — prom · logs · traces uid는 꼴이 틀린 값 · 사용량 uid와 네임스페이스는 env · Sentry 없음).
+    Test-Case 'O21' 'obs usage-names carries long name lists (r3 review 2026-12-16): 16 grafanacloud_instance_* + 4 logs/traces names (over 600 chars) -> every name whole, the logs/traces names (sorted last) not cut; a 4001-char list -> exactly its first 4000 chars and a visible "..."' {
+        $tail = ' (usage metrics visible to this token -- VD DJ-T096-4)'
+        $lt = @($mLogs, $liveUsageNames[0], $mTraces, $liveUsageNames[1])   # logs · traces 이름 4개 — 계약의 수집량 지표 둘 + 라이브 회차 1에 보인 둘
+        $synth = { param([int]$i) 'grafanacloud_instance_synthetic_usage_metric_{0:D3}' -f $i }   # 합성 이름(실제 Grafana Cloud 지표 이름이 아니다 · 48자)
+        $envO21 = @{ SENTRY_READ_TOKEN = $null; GRAFANA_PROM_UID = 'not/a-uid'; GRAFANA_LOGS_UID = 'not/a-uid'; GRAFANA_TRACES_UID = 'not/a-uid'; GRAFANA_USAGE_UID = 'uid-usage'; GRAFANA_NAMESPACE = 'stacks-123456' }
+        function Names-Line([string[]]$names) { return ((@(Get-OrdinalSorted $names)) -join ', ') + $tail }
+        function Names-Routes([string[]]$names) { $rt = New-Routes; $rt[(KUsage $qNames)] = Resp (Vec @($names | ForEach-Object { S '1' ([ordered]@{ __name__ = $_ }) })); return $rt }
+        function Distinct-Count([string[]]$names) { return [Collections.Generic.HashSet[string]]::new([string[]]@($names), [StringComparer]::Ordinal).Count }
+        $wholeRx = { param([string]$line, [string]$n) [regex]::IsMatch($line, '(?:\A|, )' + [regex]::Escape($n) + '(?:, | \()') }
+        # (가) 리뷰 재현 꼴: instance 16개(활성 시리즈 + 합성 15) + logs · traces 4개. 응답 순서는 정렬과 다르게(logs · traces 먼저 · instance 거꾸로)
+        $inst = @($mActive) + @(1..15 | ForEach-Object { & $synth $_ })
+        $namesA = @($lt) + @($inst[($inst.Count - 1)..0])
+        $wantA = Names-Line $namesA
+        $cut600 = $wantA.Substring(0, [Math]::Min(600, $wantA.Length))
+        $lostAt600 = @($lt | Where-Object { -not (& $wholeRx $cut600 $_) })
+        Assert 'O21-0: fixture -- 16 instance + 4 logs/traces names, all distinct; the line is over 600 chars and a 600-char cut would lose all 4 logs/traces names' ($inst.Count -eq 16 -and (Distinct-Count $namesA) -eq 20 -and $wantA.Length -gt 600 -and $lostAt600.Count -eq 4) "instance=$($inst.Count) distinct=$(Distinct-Count $namesA) len=$($wantA.Length) lost-at-600=$($lostAt600.Count)"
+        $d = New-Fixture (Names-Routes $namesA)
+        $r = Invoke-Harness $d $envO21
+        Assert-Run 'O21a' $r $d
+        $got = @(Get-Obs $r 'usage-names')
+        Assert 'O21-1: exactly one obs usage-names line = every name sorted and whole, then the tail (no cut)' ($got.Count -eq 1 -and (Test-Same $got[0] $wantA)) "lines=$($got.Count) len=[$((@($got | ForEach-Object { $_.Length })) -join ',')] (want $($wantA.Length)) endsWithDots=[$((@($got | ForEach-Object { $_.EndsWith('...', [StringComparison]::Ordinal) })) -join ',')]"
+        $miss = @($lt | Where-Object { $n = $_; @($got | Where-Object { & $wholeRx $_ $n }).Count -ne 1 })
+        Assert 'O21-2: each of the 4 logs/traces names appears whole (bounded by ", " or " (") -- DJ-T096-4 can be settled from the line' ($miss.Count -eq 0) "missing or cut: [$($miss -join ', ')]"
+        Assert 'O21-3: 7 calls -- version, rules, mute and the 4 usage queries (one usage-names call)' (Test-SeqEqual (Get-Keys $d) @('version', $KRules, $KMute, (KUsage $qActive), (KUsage $qLogs), (KUsage $qTraces), (KUsage $qNames))) "got [$((Get-Keys $d) -join ' || ')]"
+        # (나) 상한 경계: 이름 목록 + 꼬리 = 정확히 4001자 → 앞 4000자 + '...'(상한은 정확히 4000 · 넘치면 잘린 것이 보인다)
+        $cap = 4000
+        $namesB = [Collections.Generic.List[string]]::new([string[]]$lt)
+        $k = 0
+        while ((Names-Line (@($namesB.ToArray()) + @(& $synth ($k + 1)))).Length -le $cap + 1) { $k++; $namesB.Add((& $synth $k)) }
+        $short = ($cap + 1) - (Names-Line $namesB.ToArray()).Length
+        if ($k -gt 0 -and $short -gt 0) { $namesB[4] = $namesB[4] + ('x' * $short) }   # 첫 합성 이름(_001)을 늘려 정확히 4001자로(정렬 순서 그대로)
+        $textB = Names-Line $namesB.ToArray()
+        Assert 'O21-4: fixture -- the name list plus the tail is exactly 4001 chars, names distinct' ($k -gt 0 -and $textB.Length -eq $cap + 1 -and (Distinct-Count $namesB.ToArray()) -eq $namesB.Count) "k=$k len=$($textB.Length) names=$($namesB.Count)"
+        $d = New-Fixture (Names-Routes $namesB.ToArray())
+        $r = Invoke-Harness $d $envO21
+        Assert-Run 'O21b' $r $d
+        $got = @(Get-Obs $r 'usage-names')
+        Assert 'O21-5: a 4001-char list -> the obs line is exactly its first 4000 chars and "..." (the cap is 4000; a cut is visible)' ($got.Count -eq 1 -and (Test-Same $got[0] ($textB.Substring(0, $cap) + '...'))) "lines=$($got.Count) len=[$((@($got | ForEach-Object { $_.Length })) -join ',')] (want $($cap + 3))"
     }
 
     # ================= 함수 케이스 =================
@@ -1205,17 +1363,19 @@ try {
         }
         Assert 'OF8-1: mute timing table' ($bad.Count -eq 0) ($bad -join ' || ')
     }
-    Test-Case 'OF9' 'Test-ActiveSeries 7999/8000 · Test-IngestBytes 39999999999/40000000000 · empty ingest series -> owner-task gate T098 naming both causes (r2 L9) · value 0 -> normal comparison' {
+    Test-Case 'OF9' 'Test-ActiveSeries 7999/8000 · empty active series -> owner-task gate T098 naming both causes (r3 DJ-T096-10 · live round 1) · Test-IngestBytes 39999999999/40000000000 · empty ingest series -> owner-task gate T098 naming both causes (r2 L9) · value 0 -> normal comparison (both)' {
         $a = Mod 'Test-ActiveSeries'
         function Q($v) { if ($null -eq $v) { return @{ ok = $true; series = @(); error = $null } }; return @{ ok = $true; series = @(@{ labels = $null; ts = [decimal]$T0; value = [decimal]$v }); error = $null } }
         $con = & (Mod 'Get-ObservabilityContract') { Get-ObservabilityContract }
-        $x1 = @(& $a { param($r, $c) Test-ActiveSeries $r $c } (Q '7999') $con)
-        $x2 = @(& $a { param($r, $c) Test-ActiveSeries $r $c } (Q '8000') $con)
-        $x3 = @(& $a { param($r, $c) Test-ActiveSeries $r $c } (Q $null) $con)
-        Assert 'OF9-1: active series boundary' ((Test-Same $x1[0] 'PASS') -and (Test-Same $x2[0] 'FAIL') -and (Test-Same $x3[0] 'FAIL') -and (Test-Same $x3[1] '0 series for sum(grafanacloud_instance_active_series) (usage data source)')) "$($x1 -join ':') | $($x2 -join ':') | $($x3 -join ':')"
-        $b = Mod 'Test-IngestBytes'
         $gtU = { @{ lines = @('- [ ] T098 x'); error = $null } }
         $gtC = { @{ lines = @('- [X] T098 x'); error = $null } }
+        # r3: 값 · 오류 결과는 tasks.md를 보지 않는다 — 부르면 던지는 $getTasks로 판정 경로를 가린다
+        $gtNo = { throw 'getTasks consulted for a non-empty usage-1 result' }
+        function ActS($q, $g) { return @(& $a { param($r, $c, $gg) Test-ActiveSeries $r $c 'T098' $gg } $q $con $g) }
+        $x1 = ActS (Q '7999') $gtNo
+        $x2 = ActS (Q '8000') $gtNo
+        Assert 'OF9-1: active series boundary (7999 PASS, 8000 FAIL)' ((Test-Same $x1[0] 'PASS') -and (Test-Same $x1[1] "$qActive = 7999 < 8000") -and (Test-Same $x2[0] 'FAIL') -and (Test-Same $x2[1] "$qActive = 8000 >= 8000")) "$($x1 -join ':') | $($x2 -join ':')"
+        $b = Mod 'Test-IngestBytes'
         $y1 = @(& $b { param($l, $t, $c, $g) Test-IngestBytes $l $t $c 'T098' $g } (Q '39999999999') (Q '0') $con $gtU)
         $y2 = @(& $b { param($l, $t, $c, $g) Test-IngestBytes $l $t $c 'T098' $g } (Q '20000000000') (Q '20000000000') $con $gtU)
         Assert 'OF9-2: 40 GB boundary (decimal GB): 39999999999 PASS, 40000000000 FAIL' ((Test-Same $y1[0] 'PASS') -and (Test-Same $y2[0] 'FAIL')) "$($y1 -join ':') | $($y2 -join ':')"
@@ -1227,6 +1387,19 @@ try {
         Assert 'OF9-4: [L9] both series empty, T098 checked -> FAIL naming both metrics and both causes' ((Test-Same $y4[0] 'FAIL') -and (Test-Same $y4[1] "T098 is checked in tasks.md but 0 series for $mLogs and $mTraces -- $cause")) ($y4 -join ' :: ')
         $y5 = @(& $b { param($l, $t, $c, $g) Test-IngestBytes $l $t $c 'T098' $g } (Q '0') (Q '0') $con $gtU)
         Assert 'OF9-5: [L9] series present with value 0 -> normal comparison PASS (not a gate)' ((Test-Same $y5[0] 'PASS') -and (Test-Same $y5[1] "30-day ingest: logs 0.00 GB + traces 0.00 GB = 0.00 GB < 40 GB (avg bytes/s x 30 d: $mLogs + $mTraces)")) ($y5 -join ' :: ')
+        # r3(DJ-T096-10 · 라이브 회차 1 2026-12-16): 활성 시리즈가 비면(수집 전에는 0이 아니라 없다) usage-2와 같은 소유 과제 규칙 · 두 원인을 함께 적는다
+        $x = ActS (Q $null) $gtU
+        Assert 'OF9-6: [r3] active series empty, T098 unchecked -> [gate] until T098 naming both causes' ((Test-Same $x[0] 'FAIL') -and (Test-Same $x[1] $liveUsage1Gate)) ($x -join ' :: ')
+        $x = ActS (Q $null) $gtC
+        Assert 'OF9-7: [r3] active series empty, T098 checked -> plain FAIL naming both causes' ((Test-Same $x[0] 'FAIL') -and (Test-Same $x[1] "T098 is checked in tasks.md but $liveUsage1What")) ($x -join ' :: ')
+        $x = ActS (Q $null) { @{ lines = @(); error = 'tasks.md is not a readable file: specs/003-platform-foundation/tasks.md' } }
+        $y = ActS (Q $null) { @{ lines = @('- [ ] T098 a', '- [X] T098 b'); error = $null } }
+        Assert 'OF9-8: [r3] active series empty, tasks.md unreadable / 2 T098 lines -> FAIL with the state unknown (like every owner judgement)' ((Test-Same $x[0] 'FAIL') -and (Test-Same $x[1] "$liveUsage1What, and the state of T098 is unknown: tasks.md is not a readable file: specs/003-platform-foundation/tasks.md") -and (Test-Same $y[0] 'FAIL') -and (Test-Same $y[1] "$liveUsage1What, and tasks.md has 2 task line(s) for T098 (expected exactly 1 line starting with '- [ ] T098 ', '- [X] T098 ' or '- [x] T098 ')")) "$($x -join ' :: ') | $($y -join ' :: ')"
+        $x = ActS (Q '0') $gtNo
+        Assert 'OF9-9: [r3] active series present with value 0 -> normal comparison PASS (not a gate; tasks.md not consulted)' ((Test-Same $x[0] 'PASS') -and (Test-Same $x[1] "$qActive = 0 < 8000")) ($x -join ' :: ')
+        $x = ActS @{ ok = $false; series = @(); error = '[env] HTTP 502 from GET /x: bad gateway' } $gtNo
+        $y = ActS @{ ok = $true; error = $null; series = @(@{ labels = $null; ts = [decimal]$T0; value = [decimal]1 }, @{ labels = $null; ts = [decimal]$T0; value = [decimal]2 }) } $gtNo
+        Assert 'OF9-10: [r3] query error / two series -> the existing [env] FAIL, unchanged (tasks.md not consulted)' ((Test-Same $x[0] 'FAIL') -and (Test-Same $x[1] '[env] HTTP 502 from GET /x: bad gateway') -and (Test-Same $y[0] 'FAIL') -and (Test-Same $y[1] "[env] unreadable single-value result for $qActive (2 series)")) "$($x -join ' :: ') | $($y -join ' :: ')"
     }
     Test-Case 'OF10' 'Resolve-DataSources / Get-CurlVersion / Get-WithheldEnvNames' {
         $m = Mod 'Resolve-DataSources'

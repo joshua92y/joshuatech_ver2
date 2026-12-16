@@ -1,6 +1,6 @@
 # tests/platform/observability.tests.ps1 — US7 관측 검사(T096 · 시험 먼저 — FAIL 확인): Grafana Cloud(Prometheus · Loki · Tempo · 알림 규칙 · mute timing ·
 #   사용량) + Sentry. 문면 밖 단언(absent() 입력 · node_uname 조인 · 신선도 · CNPG 두 지표 · Tempo 24 h · runbook_url 절대 URL)은 quickstart US7
-#   「T096 보정 2026-12-15」 표시와 결정 DJ-T096-1…5를 따른다(tasks.md는 불변).
+#   「T096 보정 2026-12-15」 표시와 결정 DJ-T096-1…5 · DJ-T096-10(r3 · 라이브 회차 1(2026-12-16))을 따른다(tasks.md는 불변).
 # Run (라이브 창 — 사용자 동석. 값은 화면 · argv · 파일 · 클립보드에 내지 않는다):
 #     $env:GRAFANA_VIEWER_TOKEN = (Read-Host -AsSecureString 'Grafana Viewer SA token (glsa_...)' | ConvertFrom-SecureString -AsPlainText)
 #     $env:SENTRY_READ_TOKEN = (Read-Host -AsSecureString 'Sentry read-only token (empty = SKIP)' | ConvertFrom-SecureString -AsPlainText)
@@ -33,13 +33,18 @@
 #            이름을 적는다 — PASS도 「paused」도 아니다 · r2 N1)                                                          T099
 #   mute-1   mute timing이 정확히 1개 = k3s-upgrade-window · 일요일 03:00–05:00 Asia/Seoul(그 밖의 제한 0). 개수가 어긋나면 다른 timing의
 #            이름을 적는다(r1 L2)                                                                                          T099
-#   usage-1  사용량 데이터 소스 sum(grafanacloud_instance_active_series) < 8000(8000 = FAIL)                                 —
+#   usage-1  사용량 데이터 소스 sum(grafanacloud_instance_active_series) < 8000(8000 = FAIL). 시리즈가 비면 소유 과제 판정 — 원인 둘(아직
+#            지표 수집 없음 · 사용량 지표 이름이 다름 — VD DJ-T096-4)을 함께 적는다. 값 0은 그대로 비교(r3 · 라이브 회차 1(2026-12-16):
+#            수집 전에는 이 시리즈가 0이 아니라 아예 없다 · DJ-T096-10)                                                      T098
 #   usage-2  최근 30일 로그 + 트레이스 수집량 < 40 GB(10^9 바이트 · 평균 바이트/초 × 30 d · 40 GB = FAIL). 수집량 시리즈가 비면 소유 과제
 #            판정 — 원인 둘(아직 로그 · 트레이스 수집 없음 · 사용량 지표 이름이 다름 — VD DJ-T096-4)을 함께 적는다. 값 0은 그대로 비교(r2 L9)  T098
 #   sentry-1 Sentry 프로젝트의 최근 24 h 이벤트 ≥ 1, 그 가운데 비어 있지 않은 request_id 태그 ≥ 1                               T100
 #   obs pvc-1        count(kubelet_volume_stats_capacity_bytes) 기록(DJ-T096-2 — local-path PV는 0일 수 있다 · NodeDiskLow가 대신)
 #   obs traces-prod  jt-prod 트레이스 수 기록(prod OTLP 내보내기는 G-PR4 뒤)
-#   obs usage-names  사용량 데이터 소스의 grafanacloud_(logs|traces)_* 지표 이름(VD DJ-T096-4 확정용)
+#   obs usage-names  사용량 데이터 소스의 grafanacloud_(instance|logs|traces)_* 지표 이름(VD DJ-T096-4 확정용 — usage-1 · usage-2가 쓰는 이름.
+#                    instance는 r3 · 라이브 회차 1(2026-12-16)에 더했다: 수집 뒤 usage-1 지표 이름을 확인한다). 줄 상한은 이 줄만 4000자다
+#                    (다른 줄은 600자 · r3 리뷰(2026-12-16): ordinal 정렬로 instance 이름이 앞에 와서 600자에서 자르면 뒤쪽 logs · traces 이름이
+#                    사라진다 — 이 줄이 필요한 회차 2는 수집 뒤다). 넘치면 앞 4000자 + '...'로 잘린 것이 보인다(그때는 Explore에서 같은 질의를 본다)
 # [gate] 판정(tests/platform/ram-budget.tests.ps1 Test-ReportCommitted와 같은 규칙): 결과가 비면 tasks.md의 소유 과제 줄(정확히 1줄)을 본다 —
 #   미체크 → `FAIL <id>: [gate] until <Txxx> (<무엇>; <Txxx> unchecked in tasks.md)`(빨강 증거) · 체크 → `FAIL <id>: <Txxx> is checked in tasks.md but <무엇>` ·
 #   tasks.md를 못 읽음 · 줄 ≠ 1 → FAIL(상태 모름). 비지 않은데 틀리면(수 · 나이 · 이름 · 상태) 그냥 FAIL.
@@ -47,9 +52,14 @@
 #   data.groupNextToken · timeintervals 응답에 items 없음 · 규칙의 isPaused가 없거나 불리언 아님 · Loki 스트림 values가 배열 아님) = `[env]` FAIL
 #   (빨강 증거 아님 — 빈 목록으로 읽어 [gate]를 내거나 모양을 추측해 PASS를 내면 빨강 증거를 위조한다).
 # 빨강 서명(T098 머지 · T099 apply · T100 전, 토큰 있음): prom-1…11 · logs-1 · traces-1 = [gate] until T098 · rules-1…3 · mute-1 = [gate] until T099 ·
-#   sentry-1 = [gate] until T100 · usage-1 = PASS · exit 1. usage-2(r2 L9): 수집량 시리즈가 아직 없으면 [gate] until T098이고 그 문구가 두 원인
-#   (아직 수집 없음 · 사용량 지표 이름이 다름 — VD DJ-T096-4 · obs usage-names 줄로 이름을 확정)을 함께 적는다. 시리즈가 있으면(값 0 포함) 30일 합계
-#   < 40 GB로 PASS다. T098을 체크한 뒤에도 비면 두 원인을 적은 그냥 FAIL이다.
+#   sentry-1 = [gate] until T100 · exit 1. usage-1(r3 · 라이브 회차 1(2026-12-16) · DJ-T096-10): 지표 수집이 아직 하나도 없으면
+#   grafanacloud_instance_active_series 시리즈 자체가 없어 [gate] until T098이고 그 문구가 두 원인(아직 지표 수집 없음 · 사용량 지표 이름이 다름 —
+#   VD DJ-T096-4)을 함께 적는다. 이때(아무 수집 없음 — 회차 1) Grafana 단언 19개가 모두 FAIL이고 sentry-1은 Sentry 토큰이 있으면
+#   [gate] until T100(끝 줄 「0 passed, 20 failed, 0 skipped」), 없으면 SKIP(끝 줄 「0 passed, 19 failed, 1 skipped」 — 하네스는 이 끝 줄을
+#   O20-4에서 같은 산술로 본다)이다. 사용량 시리즈가 있으면(값 0 포함) usage-1은 보통 판정(< 8000 PASS)이다.
+#   usage-2(r2 L9): 수집량 시리즈가 아직 없으면 [gate] until T098이고 그 문구가 두 원인(아직 수집 없음 · 사용량 지표 이름이 다름 —
+#   VD DJ-T096-4 · obs usage-names 줄로 이름을 확정)을 함께 적는다. 시리즈가 있으면(값 0 포함) 30일 합계 < 40 GB로 PASS다.
+#   T098을 체크한 뒤에도 비면 usage-1 · usage-2 모두 두 원인을 적은 그냥 FAIL이다.
 #   토큰 없음 = 전부 SKIP · exit 0.
 #
 # 자격 · 입력(env — 비밀은 둘뿐이고 값은 이 프로세스 메모리와 curl의 stdin에만 있다):
@@ -136,7 +146,8 @@ function Get-ObservabilityContract {
         UsageWindow        = '30d'
         UsageWindowSec     = 2592000
         UsageBytesLimit    = [decimal]40000000000
-        UsageNamesQuery    = 'count by (__name__) ({__name__=~"grafanacloud_(logs|traces)_.+"})'
+        UsageNamesQuery    = 'count by (__name__) ({__name__=~"grafanacloud_(instance|logs|traces)_.+"})'
+        UsageNamesMaxChars = 4000   # obs usage-names 줄만의 상한(다른 줄은 Clip 기본 600 · r3 리뷰 2026-12-16)
         TimeIntervalsPath  = 'apis/notifications.alerting.grafana.app/v1beta1/namespaces/{0}/timeintervals'
         SentryApiDefault   = 'https://sentry.io/'
         SentryOrgDefault   = 'joshtech'
@@ -155,7 +166,8 @@ function Clip([string]$s, [int]$max = 600) {
 function Pass([string]$id, [string]$detail) { $script:pass++; Write-Host "PASS ${id}: $(Clip (Mask-Text $detail))" }
 function Fail([string]$id, [string]$detail) { $script:fail++; Write-Host "FAIL ${id}: $(Clip (Mask-Text $detail))" }
 function Skip([string]$id, [string]$detail) { $script:skip++; Write-Host "SKIP ${id}: $(Clip (Mask-Text $detail))" }
-function Obs([string]$id, [string]$text) { Write-Host "obs ${id}: $(Clip (Mask-Text $text))" }
+# 기록 줄 — 상한은 기본 600자. obs usage-names만 계약 UsageNamesMaxChars(4000)를 넘긴다(r3 리뷰 2026-12-16 — 머리 주석 obs usage-names).
+function Obs([string]$id, [string]$text, [int]$max = 600) { Write-Host "obs ${id}: $(Clip (Mask-Text $text) $max)" }
 function Write-Status([string]$id, [string]$status, [string]$detail) {
     switch -Exact -CaseSensitive ($status) { 'PASS' { Pass $id $detail } 'SKIP' { Skip $id $detail } default { Fail $id $detail } }
 }
@@ -649,12 +661,14 @@ function Test-MuteTiming($items, $c, [string]$ns, [string]$task, [scriptblock]$g
     if ($problems.Count -gt 0) { return @('FAIL', "${name}: $($problems -join '; ')") }
     return @('PASS', "${name}: $($c.MuteWeekday) $wantT $($c.MuteLocation) (the only mute timing; namespace $ns)")
 }
-# usage-1: 활성 시리즈 < 한도
-function Test-ActiveSeries($r, $c) {
+# usage-1: 활성 시리즈 < 한도. 시리즈가 비면 usage-2와 같은 소유 과제 판정(r3 · 라이브 회차 1(2026-12-16) · DJ-T096-10 — 지표 수집이 하나도
+#   없으면 사용량 데이터 소스는 grafanacloud_instance_active_series를 0이 아니라 아예 내지 않는다. 지표 수집을 만드는 과제 = T098): 원인 둘(아직
+#   지표 수집 없음 · 사용량 지표 이름이 다름 — VD DJ-T096-4)을 함께 적는다. 값 0인 시리즈 · 질의 오류는 그대로(보통 비교 · [env] FAIL).
+function Test-ActiveSeries($r, $c, [string]$task, [scriptblock]$getTasks) {
     $q = [string]$c.ActiveSeriesQuery
     $v = Get-SingleValue $r $q
     if (Eq $v.kind 'error') { return @('FAIL', $v.error) }
-    if (Eq $v.kind 'empty') { return @('FAIL', "0 series for $q (usage data source)") }
+    if (Eq $v.kind 'empty') { return (Resolve-EmptyResult "0 series for $q -- no metric ingestion yet, or the usage metric name differs (VD DJ-T096-4; see the obs usage-names line)" $task $getTasks) }
     if ($v.n -lt $c.ActiveSeriesLimit) { return @('PASS', "$q = $(Format-Count $v.n) < $($c.ActiveSeriesLimit)") }
     return @('FAIL', "$q = $(Format-Count $v.n) >= $($c.ActiveSeriesLimit)")
 }
@@ -959,7 +973,7 @@ else {
         Obs 'usage-names' "not recorded -- $($script:ds.usage.error)"
     } else {
         $ru = Invoke-PromQuery 'usage' $C.ActiveSeriesQuery
-        Invoke-Check 'usage-1' { Test-ActiveSeries $ru $C }
+        Invoke-Check 'usage-1' { Test-ActiveSeries $ru $C $C.Owners.usage $getTasks }
         $rLogs = Invoke-PromQuery 'usage' "sum(avg_over_time($($C.UsageLogsMetric)[$($C.UsageWindow)])) * $($C.UsageWindowSec)"
         $rTr = Invoke-PromQuery 'usage' "sum(avg_over_time($($C.UsageTracesMetric)[$($C.UsageWindow)])) * $($C.UsageWindowSec)"
         Invoke-Check 'usage-2' { Test-IngestBytes $rLogs $rTr $C $C.Owners.usage $getTasks }
@@ -969,7 +983,9 @@ else {
             $nl = [Collections.Generic.List[string]]::new()
             foreach ($s in @($rn.series)) { $x = Get-Label $s '__name__'; if ($x.Length -gt 0 -and -not $nl.Contains($x)) { $nl.Add($x) } }
             $nl.Sort([StringComparer]::Ordinal)
-            Obs 'usage-names' "$(if ($nl.Count -gt 0) { $nl.ToArray() -join ', ' } else { '(none)' }) (usage metrics visible to this token -- VD DJ-T096-4)"
+            # r3 리뷰(2026-12-16): ordinal 정렬로 instance 이름이 앞에 온다 — 600자에서 자르면 뒤쪽 logs · traces 이름(DJ-T096-4)이 사라지므로
+            #   이 줄만 UsageNamesMaxChars(4000)까지 싣는다. 넘치면 Clip이 '...'를 붙여 잘린 것이 보인다. 'not recorded' 줄은 기본 600 그대로.
+            Obs 'usage-names' "$(if ($nl.Count -gt 0) { $nl.ToArray() -join ', ' } else { '(none)' }) (usage metrics visible to this token -- VD DJ-T096-4)" $C.UsageNamesMaxChars
         }
     }
 }
