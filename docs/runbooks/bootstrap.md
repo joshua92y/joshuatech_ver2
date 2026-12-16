@@ -2443,6 +2443,81 @@ V(`v1-fga-observe.ps1`)는 컨트롤러가 agent-view kubeconfig로 실행한다
   | 3 W-7 — tofu 꼴 판정 줄 · 상태 판정 줄 · 끝 줄(`w7=…`) · 되읽기 판정 · 시각 · 창 정리 안내 줄(닫기 · 유지 어느 꼴인지) · 창 C를 닫은 시각(`w7=STOP …`이면 실패 표 조치 뒤 — §3 T076 ⑤ · T076 보정 2026-11-20 · 리뷰 RO2-02) | `OK   tofu 출력 service_tokens → tester-m2m 의 client_id · client_secret 꼴 확인(값 미출력 · 나머지 토큰은 버렸다)` · `OK   Vault 도달 · 초기화됨 · unsealed · cluster_name = vault-cluster-d3b29227(seal type=ocikms · server 2.0.4)` · `PLAN kv/platform/access/tester-m2m — absent → 생성 예정(키 client_id · client_secret · -cas=0) · 지금 v0` · 정지점 root 토큰 → `seed` · `OK   kv/platform/access/tester-m2m v1 — 생성 · 되읽기 해시 일치(client_id·client_secret)` · 끝 줄 **`w7=OK absent→v1`**(10:4x KST · vault CLI 2.1.0 · tofu 1.12.6) · 창 정리 안내 = 닫기 꼴(`창 정리(T076 — 런북 bootstrap.md §3 T076 ①-5): 창 C port-forward(18200) 종료 …`) · 창 C 닫힘 10:49–11:07 KST 사이(컨트롤러 11:07 KST 확인 — 18200 리스너 0) |
   | 실패 갈래를 썼다면(무엇 · 왜 · 사용자 확인 시각) | 없음 |
 
+### T098 — Grafana Cloud 전송 자격 kv 시드(kv/platform/grafana-cloud 키 7)
+
+> **라이브 전(T098 보정 2026-12-16 — 새 절 · 같은 날 리뷰 보정: 「머지 조건」 · 값 대조 = W 재실행 · CAS 거부도 재판정 · `cas-rejected(own-values)`).** 블록 정본 · 끝 줄 글자 · 하네스 결과 · 라이브에서만 확인되는 것은 `specs/003-platform-foundation/design/t098-blocks/README.md`다. 키 계약은 [data-model §8](../../specs/003-platform-foundation/data-model.md) `kv/platform/grafana-cloud` 행(T098 보정 2026-12-14 — 키 일곱), 회전은 [secret-rotation.md](secret-rotation.md)다. 이 절은 창 · 차례 · 실패 표 · 기록 칸이다.
+
+**목적**: gitops G-PR1(ExternalSecret `monitoring/grafana-cloud-credentials` — store `vault-platform` · `data` 7항목 · Alloy가 읽는다)이 처음부터 `SecretSynced`가 되도록, **G-PR1 머지 전에** 운영자가 Vault KV v2 `kv/platform/grafana-cloud`(마운트 `kv`)에 키 일곱(`metrics_url` · `metrics_username` · `logs_url` · `logs_username` · `traces_url` · `traces_username` · `token`)을 한 번 넣는다. 값은 운영자의 비밀번호 관리자에만 있고 저장소 · 이 문서 · 대화에는 없다. 하위 경로 `kv/platform/grafana-cloud/iac` · `alerting`은 T099 몫이다(이 절의 블록은 판정하지 않고 R이 있는지만 정보 줄로 낸다).
+
+- **언제**: G-PR1 **머지 전**. 머지가 먼저 되면 ExternalSecret이 kv 없음으로 `SecretSyncedError`가 된다 — 그때도 이 절의 차례로 시드한 뒤 컨트롤러가 ES 재동기화를 본다.
+- **머지 조건**(T098 보정 2026-12-16 · 리뷰 — R은 값 · 해시를 보지 않아 R 끝 줄 하나로는 저장 값이 비밀번호 관리자 값과 같은지 모른다 · 그 대조는 W만 한다): 컨트롤러는 ② W 끝 줄 `w1gc=PASS kv/platform/grafana-cloud v1 keys=7 readback=match`(끝에 ` (response-lost — readback)`가 붙어도 같다) 또는 `w1gc=SKIP present-same(version=<n>)` **와** ③ R 끝 줄 `r1gc=present(…, version=<같은 n>)`(PASS면 n = 1)을 함께 받기 전에는 G-PR1 머지 명령을 주지 않는다. 쓰기 뒤 STOP(`cas-rejected` · `race` · `unconfirmed` · `readback-*` — 실패 표)이 있었던 세션은 사용자 판정 뒤에만 머지한다(`cas-rejected(own-values)`는 실패 표의 W 재실행 → SKIP이 그 판정을 대신한다).
+- **사전**(블록 밖):
+  1. 창 D마다 `vault-unseal.md` §0 「창 시작 체크리스트」(`SaveNothing` · 전사 없음 · 정책 키 · 모듈 로깅 실효 상태 0 · 클립보드 기록 0)를 한다 — 마지막 줄(`$env:KUBECONFIG`)은 건너뛴다(창 D는 kubectl을 쓰지 않는다). 설정 → 시스템 → 클립보드의 「여러 기기 간 동기화」가 꺼져 있는지 사람 눈으로 본다(블록은 동기화 값 이름을 확인하지 못해 `INFO clipboard-sync=unverified(…)`로 진행한다 — 블록 README §5).
+  2. 창 D: `Get-ChildItem Env: | Where-Object { $_.Name -like 'VAULT_*' } | Select-Object Name` 결과 없음(`VAULT_ADDR=http://127.0.0.1:18200` 하나만 허용 — 그 밖이면 블록이 멈춘다) · `Test-Path "$env:USERPROFILE\.vault-token"` = `False`.
+  3. 비밀번호 관리자: root 토큰 항목(시드는 root — T044 D4 · revoke는 T084 뒤) · Grafana Cloud 값 일곱(2026-12-16 확인 — Access Policy 토큰은 `glc_` 접두 · 정책 realm 스택 하나 · scope `metrics:write` · `logs:write` · `traces:write`). `logs_url`은 포털이 호스트만 보여 주므로 비밀번호 관리자 항목에 경로 `/loki/api/v1/push`를 붙여 둔다 · `traces_url`은 `…/otlp`로 끝난다(`/v1/traces`는 붙이지 않는다 — exporter가 붙인다). `glsa_` 토큰(서비스 계정 — T099 Admin)은 이 경로에 넣지 않는다 — 블록이 멈춘다.
+- **창**(`vault-unseal.md` §0 창 표기):
+
+  | 창 | 무엇 | 언제 | 명령 · 확인 |
+  |---|---|---|---|
+  | A | cloudflared 터널(관리자 경로) | 세션 처음 → 끝 | `cloudflared access tcp --hostname k8s.joshuatech.dev --url 127.0.0.1:6443` |
+  | C | Vault port-forward(관리자 kubeconfig) | ① R → ② W → ③ R이 끝날 때까지 | `$kc = "$env:USERPROFILE\.kube\joshuatech-admin.yaml"` · `kubectl --kubeconfig $kc -n vault port-forward svc/vault 18200:8200`(`127.0.0.1` · IPv6 루프백 두 줄) |
+  | D | 블록 실행(비밀 취급) | **블록마다 새 창**(블록이 끝나면 닫는다 — 변수 · env가 그 프로세스와 함께 사라진다) | 위 「사전」 1 · 2 → `pwsh -NoProfile -File '<모노레포 절대 경로>\specs\003-platform-foundation\design\t098-blocks\<파일>'` — **절대 경로 파일 실행만** · 인자 0 · **블록을 붙여 넣지 않는다**(`<모노레포 절대 경로>` = 블록이 커밋된 체크아웃 — 상대 꼴은 창이 선 checkout · worktree의 블록을 돌린다) |
+
+- **차례**(정지점은 블록이 화면에 안내한다 — 가려진 입력 · 타자 단어 · 출력을 읽은 사람이 입력해야 다음으로 간다):
+
+  | 단계 | 블록 · 정지점 | 기대 끝 줄 | 다음 |
+  |---|---|---|---|
+  | ① 시드 전 판정 | R `r1-gc-kv-judge.ps1` — root 토큰(보안 입력) | `r1gc=absent`(끝 줄 두 줄 위 정보 줄 `INFO kv/platform/grafana-cloud/ 아래(…): iac=<있음\|없음> · alerting=<있음\|없음> · 그 밖 <n>개`) | absent → ② · `r1gc=present(…, version=<n>)` → ②를 그대로 돌려 값을 대조한다(T098 보정 2026-12-16 · 리뷰 — present면 쓰기 0 · `seed` 정지점 없음: `w1gc=SKIP present-same(version=<n>)`이면 ③ · `STOP present-different`면 실패 표 · 다시 시드하지 않는다) · STOP · WAIT → 실패 표 |
+  | ② 시드 | W `w1-gc-kv-seed.ps1` — 값 일곱(보안 입력 · `metrics_url` → `metrics_username` → `logs_url` → `logs_username` → `traces_url` → `traces_username` → `token` 차례로 — 프롬프트가 키 이름을 말한다) → root 토큰(보안 입력) → `seed`(absent일 때만 · 가려진다 · 대소문자 구분) | `w1gc=PASS kv/platform/grafana-cloud v1 keys=7 readback=match`(응답 유실 뒤 되읽기로 확인했으면 끝에 ` (response-lost — readback)` — 정상 완료와 같다) · ①이 present였으면 `w1gc=SKIP present-same(version=<n>)`(쓰기 0) | ③ |
+  | ③ 시드 뒤 판정 | R(① 과 같은 명령 · 새 창 D) — root 토큰 | `r1gc=present(keys=logs_url,logs_username,metrics_url,metrics_username,token,traces_url,traces_username, version=<n>)`(② PASS면 n = 1 · SKIP이면 그 줄의 n) | 끝 줄 셋을 컨트롤러에게 붙인다 → 컨트롤러가 「머지 조건」으로 G-PR1 머지 판단 · 창 C 종료(Ctrl+C) · 세션 끝 정리 |
+
+  - W는 값을 붙여 넣을 때마다 클립보드를 비운다 — 칸마다 비밀번호 관리자에서 새로 복사한다. 각 칸은 넣는 즉시 판정한다: 빈 입력 · Vault 토큰(`hvs.`) · 서비스 계정 토큰(`glsa_`) · 공백 · ASCII 밖 글자 · 꼴(URL 호스트 · 경로 · 숫자) · 앞 칸과 같은 값이면 **그 칸에서 멈추고 Vault에 아무것도 보내지 않는다**(Vault 호출 0 · 쓰기 0 — `OK   값 7 — …` 줄이 나와야 Vault로 간다). root 토큰은 Vault 도달 · `cluster_name` = `vault-cluster-d3b29227`(이 클러스터의 Vault)을 본 뒤에만 묻는다.
+  - 값 · 해시 · 토큰은 어디에도 나오지 않는다(화면 · 파일 · argv · 클립보드). 끝 줄 · `OK` · `STOP` 줄에는 키 이름 · 판 · 분류만 있다 — 그 줄을 그대로 컨트롤러에게 붙인다.
+- **실패 시**(값 · 해시 · 토큰은 어디에도 붙이지 않는다 · `<…>` = 끝 줄 접두 `r1gc=` 또는 `w1gc=` · 정확한 글자는 블록 README §4):
+
+  | 끝 줄 | 뜻 | 조치 |
+  |---|---|---|
+  | `<…>STOP pwsh-version` · `module-logging` · `args(<n>)` · `vault-token-file` · `vault-env` · `vault-cli-missing` · `vault-cli-not-application` | 창 · 도구 전제가 어긋남(아무것도 묻지 않았다 · Vault 호출 0) | 그 전제를 고친 새 창 D에서 다시. `args(<n>)`이면 실행 줄에 붙은 인자를 뺀다 — 인자에 값을 넣었다면 그 창을 닫고 사용자에게 보고 |
+  | `<…>STOP clipboard-history-on` · `clipboard-sync-on` | 클립보드 기록 · 기기 간 동기화 켜짐(값 · root 토큰은 묻지 않았다) | 설정 → 시스템 → 클립보드에서 끈 뒤 새 창에서 다시. **이미 root 토큰이나 Grafana 값(특히 `token`)을 복사했다면 Win+V 기록 모두 지우기 · 동기화가 켜져 있었다면 노출 가능 — 사용자에게 보고**(root 회전은 사용자 판단 · `token` 회전은 [secret-rotation.md](secret-rotation.md)) |
+  | `<…>STOP clipboard-unreadable` | 클립보드 설정 판독 불가 | 창 D 체크리스트로 기록 · 동기화가 꺼져 있는지 사람이 보고 원인을 고친 뒤 다시 |
+  | `w1gc=STOP input-empty(<키>)` · `charset(<키>)` · `shape(<키>)` · `duplicate(<앞 키>,<키>)` | 그 칸의 값이 비었거나 공백 · 보이지 않는 글자 · 꼴이 틀렸거나 앞 칸과 같다(칸을 밀려 붙였다 · 같은 클립보드를 두 번 · 포털 값에 경로를 맞추지 않았다) — Vault 호출 0 · 쓰기 0 | 비밀번호 관리자 항목을 고친 뒤 새 창에서 처음부터(값은 대화에 붙이지 않는다). 실제 값의 꼴이 블록 가정과 다른 것 같으면 **멈추고** 끝 줄만 컨트롤러에게(블록 꼴 보정 — 블록 README §7) |
+  | `w1gc=STOP vault-token-pasted(<키>)` · `sa-token(<키>)` | 그 칸에 Vault 토큰(`hvs.`) · Grafana 서비스 계정 토큰(`glsa_` — T099 Admin 등)을 붙였다 — Vault 호출 0 · 쓰기 0 | 비밀번호 관리자 항목을 확인하고 새 창에서 처음부터. 클립보드 기록이 꺼져 있었는지 다시 본다(켜져 있었다면 위 클립보드 줄과 같이 보고) |
+  | `<…>WAIT vault-unreachable` | Vault에 닿지 않음(5 s 뒤 1회 뒤 · W는 값 일곱 뒤 — 쓰기 0) | 창 C port-forward · 창 A 터널 확인 → 새 창에서 다시 |
+  | `<…>STOP vault-uninitialized` · `vault-sealed` · `vault-status` | Vault 상태 이상(root 토큰은 묻지 않았다) | `vault-unseal.md` §1 · §2 — 멈추고 보고 |
+  | `<…>STOP vault-identity` | 창 C 너머가 이 클러스터의 Vault(`cluster_name` = `vault-cluster-d3b29227`)가 아니다(root 토큰을 묻기 전 · 쓰기 0 — 블록이 받은 `cluster_name`을 STOP 줄에 낸다) | **멈추고** 보고 — root 토큰을 넣지 않는다 · 창 C의 kubeconfig · 컨텍스트를 확인한다 |
+  | `<…>STOP input-empty(root-token)` · `token-form` · `token-lookup` · `token-not-root` | root 토큰 입력이 비었거나 다른 항목(Grafana 값 포함 — `token-form`이면 Vault로 보내지 않았다) · root 아님 | 비밀번호 관리자의 root 토큰 항목을 확인하고 다시 · 거듭되면 보고 |
+  | `<…>STOP read-error(metadata)` · `read-error(kv-get)` | 상태를 읽지 못했다(재시도하지 않는다 · 쓰기 0) | 창 C · 터널 확인 뒤 R부터 다시 · 거듭되면 보고 |
+  | `<…>STOP dead(version=<n>)` · `present-unexpected` | 경로가 지워졌거나 파기됐거나 키 셋 · 값 꼴이 일곱 문자열이 아니다(쓰기 0) | **덮어쓰지 않는다 · 되살리거나 지우지 않는다** — 버전 이력(값 없음)으로 누가 · 언제 썼는지 본 뒤 사용자 판정 |
+  | `w1gc=SKIP present-same(version=<n>)` | 이미 같은 값 일곱이 있다(쓰기 0 — 다시 돌린 것 · ① present 뒤의 값 대조) | 정상 — ③ R로 같은 판을 확인한다(「머지 조건」) |
+  | `w1gc=STOP present-different` | 이미 다른 값이 있다(다른 키 이름만 STOP 줄에 — 쓰기 0) | **G-PR1 머지 금지**(사용자 판정 전) · **덮어쓰지 않는다** — 바꾸려는 것이면 회전 절차([secret-rotation.md](secret-rotation.md) — `kv patch "-cas=<n>"`)로 · 아니면 비밀번호 관리자 항목 확인 · 사용자 판정 |
+  | `w1gc=STOP aborted(seed)` | 정지점에서 `seed`가 아닌 입력(쓰기 0) | 다시 돌리면 된다 |
+  | `w1gc=STOP cas-rejected(own-values)` | put이 CAS로 거부됐지만 재판정 · 되읽기로 v1 = 이 실행의 값이다(키 일곱 · 값마다 해시 일치 — 기록된 첫 요청의 응답이 끊긴 뒤 같은 요청이 다시 가서 CAS에 걸린 꼴 · 덮어쓰기 0 · T098 보정 2026-12-16 · 리뷰) | 새 창 D에서 ② W를 다시 돌린다 → `w1gc=SKIP present-same(version=1)`이면 ③ R → 「머지 조건」 · 다른 끝 줄이면 **멈추고** 보고 |
+  | `w1gc=STOP cas-rejected` · `race` · `unconfirmed` | 판정과 쓰기 사이에 다른 기록자(CAS 거부 · 응답 유실 뒤 v1 값이 이 실행과 다름) 또는 기록 여부 · 주인 확인 불가(덮어쓰기 0 · 다시 쓰기 0) | **G-PR1 머지 금지** · **지우지 않는다** · 사용자에게 보고(다른 기록자 = 보안 사건 후보). 저장 값과 비밀번호 관리자 값의 대조는 새 창 D에서 ② W를 다시 돌려서 한다(present면 쓰기 0 — `SKIP present-same(version=<n>)`이면 같은 값 · `STOP present-different`면 다른 값 → 회전 절차 또는 사용자 판정 · T098 보정 2026-12-16 · 리뷰). ③ R은 판 · 키만 보고 같은 값인지 모른다 · `vault kv get`으로 값을 화면에 내지 않는다 |
+  | `w1gc=FAIL put-rejected(not-written)` | put이 거부됐고(CAS 거부 아님) 재판정에서 경로가 없다 = 쓰지 않았다 | 원인(권한 · 연결)을 확인한 뒤 ② 다시 |
+  | `w1gc=STOP readback-unread` · `readback(keys)` · `readback(hash)` · `readback(version)` | 쓴 뒤 되읽기가 실패했거나 어긋남(지우지 않았다 · 다시 쓰지 않았다) | **G-PR1 머지 금지** · **지우지 않는다** — 값 대조는 위 줄처럼 새 창 D의 ② W 재실행(present면 쓰기 0) · 판 · 키는 ③ R · `vault kv get`으로 값을 화면에 내지 않는다 · 사용자 판정(T098 보정 2026-12-16 · 리뷰) |
+  | `<…>STOP error(<단계>)` | 예상 밖 예외(오류 글자는 끝 줄 **아래** — 블록은 catch 없이 `finally`가 끝 줄을 먼저 낸다) | 멈추고 끝 줄 · 오류 첫 줄과 함께 보고(오류 글자에 값이 없는지 붙이기 전에 본다) |
+
+- **세션 끝 정리**(운영자 — `.claude/rules/infra.md` 「`jt-ops` key rules」 · `vault-unseal.md` §0 창 종료 체크리스트): 창 D는 블록마다 닫았다. 창 C를 Ctrl+C로 닫는다.
+
+  ```powershell
+  Set-Clipboard -Value $null                       # 블록을 창 닫기로 끝냈을 수 있다 — 비운 뒤 Win+V 로 기록이 비었는지 본다
+  Test-Path "$env:USERPROFILE\.vault-token"         # False
+  Remove-Item Env:VAULT_TOKEN, Env:VAULT_ADDR -ErrorAction SilentlyContinue
+  # 창 A 터널 리스너 종료 뒤 캐시 토큰 삭제
+  Get-Process cloudflared -ErrorAction SilentlyContinue | Select-Object Id, StartTime   # 0줄 — 남았으면 그 창에서 Ctrl+C 또는 Stop-Process -Id <Id>
+  Remove-Item "$env:USERPROFILE\.cloudflared\*-token*" -ErrorAction SilentlyContinue
+  ```
+
+- **기록 칸**(실행 뒤 컨트롤러가 채운다 — 날짜 · 시각(KST, Z 병기) · 끝 줄만 · 값 · 해시 · 토큰은 적지 않는다):
+
+  | 항목 | 값 |
+  |---|---|
+  | 사전 — 창 D 체크리스트 · 창 C 수립 시각 · `VAULT_*` 없음 · 클립보드 동기화 꺼짐(사람 눈) | |
+  | ① R — `INFO vault CLI` 줄(종류 · 경로) · `OK   Vault 도달 …` 줄 · 하위 정보 줄 · 끝 줄 · 시각 | |
+  | ② W — `OK   값 7 …` 줄 · `PLAN …` 줄(absent일 때) · 끝 줄(`w1gc=…` — PASS 또는 SKIP present-same) · 시각 | |
+  | ③ R — 끝 줄(`r1gc=present(…, version=<n>)` — ②와 같은 n) · 시각 · 컨트롤러가 「머지 조건」 판단에 쓴 끝 줄 둘(② · ③)과 시각 | |
+  | 실패 갈래를 썼다면(끝 줄 · 무엇 · 왜 · 사용자 확인 시각) | |
+
 ## §5 v1 삭제 기록
 
 (T104–T105에서 작성)
