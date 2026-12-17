@@ -1,0 +1,21 @@
+/*
+ * apps/web/src/design/components/Badge.module.css — T091(D11 · D12): 배지. 값은 컴포넌트 토큰(--jt-comp-badge-*)만 쓴다
+ * (날 색 · 크기 리터럴 0 — .claude/rules/web.md 「Design tokens」 · 단위 없는 0과 키워드는 허용). 시험: tests/tokens.test.ts tk-4–tk-6.
+ */
+.badge {
+  display: inline-block;
+  margin-inline-end: var(--jt-comp-badge-gap);
+  padding-block: 0;
+  padding-inline: var(--jt-comp-badge-padding-inline);
+  border: var(--jt-comp-badge-border-width) solid var(--jt-comp-badge-border-color);
+  border-radius: var(--jt-comp-badge-radius);
+  color: var(--jt-comp-badge-text);
+  font-size: var(--jt-comp-badge-font-size);
+  line-height: var(--jt-comp-badge-line-height);
+}
+
+.notice {
+  border-color: var(--jt-comp-badge-notice-border-color);
+  background: var(--jt-comp-badge-notice-background);
+  color: var(--jt-comp-badge-notice-text);
+}

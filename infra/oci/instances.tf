@@ -36,6 +36,9 @@
 #     OCI CLI 로 넣고 CLI 로 뺀다(5·8단계) — .claude/rules/infra.md "22 는 cloudflared 만"의 부트스트랩 예외(운영자 /32, CLI 창)이며 desired
 #     state(git)에는 22 ingress 가 없다. tofu 는 규칙을 개별 리소스로만 추적하므로 CLI 규칙은 plan 에 드러나지 않는다 — 제거의 증거는 8단계의
 #     nsg rules list 뿐이다. 운영자 IP 는 저장소에 적지 않는다.
+#     (T114 보정 2026-12-14: 이 항목은 부트스트랩 창(T013/T014 · T035–T039) 한정 서술이다 — 이후의 비상 22 는 network.tf 의 break_glass_ssh
+#     (변수 break_glass_ssh_cidr 의 count 게이트 + tofu.tests.ps1 nsg-3/nsg-4 의 인스턴스 0 예외 · docs/runbooks/break-glass.md)다.
+#     아래 5–8단계의 CLI 명령은 T013/T014 기록으로 남긴다.)
 #   - 교체 뒤에도 VNIC·사설 IP 10.0.10.193·reserved 공개 IP 129.154.62.250·nsg-cluster 소속은 그대로다(VNIC 은 재생성되지 않는다).
 #
 # 0. 셸 준비(값은 저장소·채팅에 적지 않는다):

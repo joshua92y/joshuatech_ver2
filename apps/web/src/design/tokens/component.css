@@ -1,0 +1,44 @@
+/*
+ * apps/web/src/design/tokens/component.css — T091(D12 · FR-031): 컴포넌트 토큰(--jt-comp-*) — 컴포넌트마다의 자리(slot).
+ * 각 값은 semantic(--jt-sys-*) · 같은 층(--jt-comp-*)만 참조한다 — primitive 직접 참조 0 · 미디어 규칙 0(테마는 semantic 몫).
+ * 컴포넌트 CSS Module(src/design/components/*.module.css)은 이 층과 semantic만 쓴다(날 색 · 크기 리터럴 0 — web.md:53).
+ * 셀렉터는 정확히 :root만 둔다. 시험: tests/tokens.test.ts tk-3 · tk-6.
+ */
+:root {
+  --jt-comp-layout-text: var(--jt-sys-color-text);
+  --jt-comp-layout-max-width: var(--jt-sys-size-content);
+  --jt-comp-layout-padding: var(--jt-sys-space-md);
+  --jt-comp-layout-gap: var(--jt-sys-space-xl);
+  --jt-comp-layout-list-gap: var(--jt-sys-space-md);
+  --jt-comp-layout-font-family: var(--jt-sys-font-family-body);
+  --jt-comp-layout-font-size: var(--jt-sys-font-size-body);
+  --jt-comp-layout-font-weight: var(--jt-sys-font-weight-regular);
+  --jt-comp-layout-line-height: var(--jt-sys-line-height-body);
+  --jt-comp-layout-footer-text: var(--jt-sys-color-text-muted);
+  --jt-comp-layout-footer-font-size: var(--jt-sys-font-size-small);
+
+  --jt-comp-card-background: var(--jt-sys-color-surface);
+  --jt-comp-card-text: var(--jt-sys-color-text);
+  --jt-comp-card-border-color: var(--jt-sys-color-border);
+  --jt-comp-card-border-width: var(--jt-sys-border-width);
+  --jt-comp-card-radius: var(--jt-sys-radius-md);
+  --jt-comp-card-padding: var(--jt-sys-space-md);
+  --jt-comp-card-gap: var(--jt-sys-space-sm);
+
+  --jt-comp-badge-text: var(--jt-sys-color-text-muted);
+  --jt-comp-badge-border-color: var(--jt-sys-color-border);
+  --jt-comp-badge-border-width: var(--jt-sys-border-width);
+  --jt-comp-badge-radius: var(--jt-sys-radius-pill);
+  --jt-comp-badge-padding-inline: var(--jt-sys-space-sm);
+  --jt-comp-badge-gap: var(--jt-sys-space-xs);
+  --jt-comp-badge-font-size: var(--jt-sys-font-size-small);
+  --jt-comp-badge-line-height: var(--jt-sys-line-height-tight);
+  --jt-comp-badge-notice-background: var(--jt-sys-color-notice-surface);
+  --jt-comp-badge-notice-text: var(--jt-sys-color-notice-text);
+  --jt-comp-badge-notice-border-color: var(--jt-sys-color-notice-border);
+
+  --jt-comp-nav-gap: var(--jt-sys-space-lg);
+  --jt-comp-nav-link-text: var(--jt-sys-color-accent);
+  --jt-comp-nav-current-text: var(--jt-sys-color-text);
+  --jt-comp-nav-current-weight: var(--jt-sys-font-weight-strong);
+}

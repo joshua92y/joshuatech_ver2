@@ -1,0 +1,29 @@
+{
+  "name": "@jt/web",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Next.js web app (US5) — App Router + OpenNext lean on Cloudflare Workers; T091 scaffold, BFF routes in T092",
+  "scripts": {
+    "build": "node scripts/gen-content.mts --mode production && next build",
+    "dev": "node scripts/gen-content.mts --mode development && next dev",
+    "start": "next start",
+    "typecheck": "node scripts/gen-content.mts --mode production && next typegen && tsc --noEmit -p tsconfig.build.json && tsc --noEmit -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "jose": "6.2.18",
+    "next": "16.4.6",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@jt/content": "workspace:*",
+    "@opennextjs/cloudflare": "1.20.19",
+    "@types/node": "24.19.4",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "typescript": "5.9.3",
+    "vitest": "^5.0.5",
+    "wrangler": "4.168.0"
+  }
+}

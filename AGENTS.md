@@ -3,7 +3,7 @@
 # AGENTS.md — JoshuaTech v2
 
 ## Project
-Developer portfolio platform rebuilt from scratch (v1: `d:\code\joshuatech`). Operated with SaaS-grade discipline and multi-tenant-ready boundaries; publishes its own learning notes (learning in public). **Current state (SP-1 / feature 003): the platform foundation is in progress; application, package, template, infrastructure, and E2E trees now exist, and the stack is recorded in ADR 0002–0010.**
+Developer portfolio platform rebuilt from scratch (v1: `d:\code\joshuatech`). Operated with SaaS-grade discipline and multi-tenant-ready boundaries; publishes its own learning notes (learning in public). **Current state (SP-1 / feature 003): the platform foundation is in progress; application, package, template, infrastructure, and E2E trees now exist, and the stack is recorded in ADR 0002–0011.**
 
 ## Active agent integration
 Spec Kit integrations: `claude` (skills under `.claude/skills/speckit-*`) and `codex` (skills under `.agents/skills/speckit-*`); `claude` remains the default integration. Codex reads this file, `.specify/memory/constitution.md`, and `specs/<feature>/`. It does not automatically inherit `.claude/settings.json`, hooks, rules, or agents: the adapter below explicitly reuses shared Markdown bodies and supplies Codex-native wiring while leaving Claude behavior intact. Other agents (Gemini, …) follow the workflow manually. No agent may edit an approved `spec.md`, `plan.md`, or `tasks.md`.
@@ -32,6 +32,7 @@ Codex does not interpret the `paths:` YAML in `.claude/rules/*.md`. Codex MUST, 
 | `.claude/rules/content.md` | `content/**` |
 | `.claude/rules/django-pod.md` | `apps/*/pyproject.toml`, `apps/*/*.py`, `apps/*/**/*.py`, `apps/*/Dockerfile`, `packages/django-common/**`, `templates/django-pod/**` |
 | `.claude/rules/docs.md` | `docs/**` |
+| `.claude/rules/e2e.md` | `e2e/**`, `playwright.config.ts` |
 | `.claude/rules/events.md` | `packages/events/**` |
 | `.claude/rules/fastapi-pod.md` | `templates/fastapi-pod/**`, `packages/fastapi-common/**` |
 | `.claude/rules/infra.md` | `infra/**`, `scripts/**` |
@@ -48,6 +49,16 @@ Codex does not interpret the `paths:` YAML in `.claude/rules/*.md`. Codex MUST, 
 | Codex destructive-command handler contract | `pwsh -NoProfile -File tests/hooks/run-codex-command-policy-tests.ps1` |
 | Codex adapter parity | `pwsh -NoProfile -File tests/agents/codex-parity.tests.ps1` |
 | All repository checks | `pwsh -NoProfile -File tests/run-all.ps1` |
+| Content loader tests (vitest) | `pnpm --filter @jt/content --fail-if-no-match test` — without `--fail-if-no-match` a filter that matches nothing exits 0 |
+| Content front matter JSON Schema | `pnpm --filter @jt/content --fail-if-no-match schema` — regenerates `packages/content/schemas/study.schema.json` from `packages/content/src/schema.ts`; the content vitest freshness case fails until it is rerun and committed |
+| Web app tests (vitest — BFF gateway, bundle budget) | `pnpm --filter @jt/web --fail-if-no-match test` |
+| Web content generation (T091) | `pnpm --filter @jt/web --fail-if-no-match exec node scripts/gen-content.mts --mode production` — writes `apps/web/src/generated/content/` (gitignored; refuses a directory it does not own); `build`, `dev` and `typecheck` run it first |
+| Web typecheck (T091 · T092) | `pnpm --filter @jt/web --fail-if-no-match run typecheck` — generation, `next typegen`, then `tsc` on `tsconfig.build.json` and on `tsconfig.json` (tests included since T092) |
+| Web build (T091) | `pnpm --filter @jt/web --fail-if-no-match run build`; the Worker build `pnpm --filter @jt/web exec opennextjs-cloudflare build` is authoritative on Linux only (Windows unsupported — ADR 0004, ADR 0011) |
+| Web tests without the bundle budget (T091 · T092) | `pnpm --filter @jt/web --fail-if-no-match exec vitest run --exclude "scripts/**"` — `tests/` (scaffold, BFF adapter, routes and gateway gap cases) and `src/` (T089 gateway); the full `test` stays red until T093 (bundle budget) |
+| E2E `site` local (T091) | after `run build`, `pnpm --filter @jt/web exec next start -H 127.0.0.1 -p <port>`, then `node e2e/lib/launch.mjs site` with `BASE_URL=http://127.0.0.1:<port>` and `JT_E2E_SITE_MODE=local` — stop the server afterwards (h-7 is skipped locally) |
+| E2E `site` project (T087) | `node e2e/lib/launch.mjs site` with `BASE_URL` and `JT_E2E_SITE_MODE` (`local` or `prod`) set; other launcher modes in `e2e/README.md` |
+| E2E `site` red observation (T087) | `node e2e/lib/launch.mjs site-red` — a closed loopback port; its red signature `[gate] site-absent until T091` ended with the T091 scaffold, after which it prints `[env] site-server-not-running` (not a regression) |
 | Regenerate `specs/README.md` | `pwsh -NoProfile -File scripts/update-specs-index.ps1` — if run-all `scripts`/`specs-index-fresh` fails: run it, then commit `specs/README.md`; on `error: <dir>/spec.md: …`: fix that spec header and rerun |
 | Spec Kit CLI (init / upgrade / extensions) | `specify` from `~/.local/bin` (install via `uv`); procedure in `docs/runbooks/spec-kit-upgrade.md` |
 

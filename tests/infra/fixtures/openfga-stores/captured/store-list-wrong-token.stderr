@@ -1,0 +1,2 @@
+Error: failed to list stores due to GET auth error for ListStores GET with body {"code":"unauthenticated","message":"unauthenticated"}
+

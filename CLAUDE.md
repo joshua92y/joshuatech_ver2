@@ -114,6 +114,46 @@ SP-1 toolchain entry points: pnpm (`pnpm install`, `pnpm -r test`), uv (`uv sync
 **Root Cause:** The Bash tool's quoting layer re-interprets backslashes and does not reliably round-trip long multibyte heredocs (observed on Windows / Git Bash during 002-smoke).
 **Prevention Rule:** Use the Write/Edit tools for Korean documents and for any file containing regexes or backslash paths; keep Bash for running commands. Verify a regex edit by running the harness, not by eyeballing the diff.
 
+### ⚠️ Test harnesses reach the real operator home and environment
+**Issue:** Harness runs reached the operator's real home or environment three times: review probes run with the real environment left session tokens in pytest `-vv` failure output (T072), a mutation run most likely deleted the real `~/.cloudflared` Access token cache (T103, 2026-12-11), and a harness wrote every child variable as `name=value` into hundreds of result files (T098, 2026-12-16).
+**Root Cause:** Child processes inherit the parent's home variables and whole environment; a mutant that removes the code-under-test's own guard falls back to default paths under the real home, and diagnostic output repeats whatever the environment holds.
+**Prevention Rule:** A harness that runs repository scripts or their mutants points the child's `HOME`, `USERPROFILE`, `APPDATA`, `LOCALAPPDATA` and `OneDrive*` at a fixture directory, builds the child environment from an allow-list, compares values inside the child and never writes environment values to result files, and self-checks that the real home listing (names and times) is unchanged and that a canary planted only in the parent appears nowhere in its work folder.
+
+### ⚠️ PowerShell splits unquoted `-flag=value.ext` native arguments
+**Issue:** `tofu plan -out=t099.tfplan` reached tofu as two arguments, `-out=t099` and `.tfplan` (measured in T099; T044 had already recorded the same `-out=` split).
+**Root Cause:** PowerShell cuts an unquoted native-command argument that starts with a single `-` at its first `.` and passes the rest separately (`-chdir=../infra` becomes `-chdir=` + `../infra`); arguments without a `.`, `--name=x.y` and `-name:x.y` pass whole.
+**Prevention Rule:** Quote every dash-prefixed native argument that carries a value (`"-out=t099.tfplan"`, `"-chdir=$dir"`) in scripts and operator blocks; when unsure, probe the exact argument list with `cmd /c echo` first.
+
+### ⚠️ `ConvertFrom-Json` turns ISO timestamps into `DateTime`
+**Issue:** After JSON timestamps passed through PowerShell, a certificate-expiry assertion ran 9 hours off (T049) and a live-record time nearly did too (T098); seed readback blocks need `-DateKind String` so date-shaped secret values are compared unconverted (T045).
+**Root Cause:** By default `ConvertFrom-Json` parses ISO-8601 strings into `DateTime` (Kind `Utc`); its text form drops the `Z` (`12/16/2026 00:00:00`), and re-parsing that yields Kind `Unspecified`, which is then read as local time (+09:00).
+**Prevention Rule:** Parse with `ConvertFrom-Json -DateKind String` (pwsh ≥ 7.5) wherever values are compared or re-emitted, keep timestamps as the original strings, and convert explicitly with `[DateTimeOffset]::Parse($s, [Globalization.CultureInfo]::InvariantCulture)`.
+
+### ⚠️ OpenTofu plans mask sensitive nested blocks, but saved plan files are unencrypted
+**Issue:** In the T099 Grafana plan the email and Discord contact-point blocks showed only `At least one attribute in this block is (or was) sensitive` — no address or URL — so a review step that asked for those lines could never be met; meanwhile that stack's saved plan file carries, unencrypted, the Discord webhook URL a data source reads.
+**Root Cause:** The provider models those settings as set-nested blocks containing a sensitive attribute, and OpenTofu redacts such a block whole in the readable plan; a saved plan file also carries a refreshed state copy, data-source reads included, and no stack here configures OpenTofu state or plan encryption.
+**Prevention Rule:** Review a masked block by its mask line plus a separate, non-secret confirmation of the input value, and never ask for plan lines the plan cannot show. Treat every saved plan file as sensitive: read its `tofu show -json` output only in memory for a machine judgment (break-glass J, `tests/infra/tofu.tests.ps1`), never print it or write it to a file, log or report, and do not inspect at all — not even in memory — a plan that reads a secret through a data source (`infra/grafana`); delete the file on every path (success, plan error, apply error, abort).
+
+### ⚠️ OCI's S3-compatible API is documented to reject default AWS SDK checksums
+**Issue:** Oracle's backend guide and the barman-cloud plugin docs call for checksum opt-outs on OCI Object Storage's S3-compatible endpoint, so every `backend "s3"` and the CNPG barman sidecar carry them; the OpenTofu state also runs without a lock, and only the configured path has been exercised (T007 `init -migrate-state`, T053 first base backup) — the defaults were never measured.
+**Root Cause:** Current AWS SDKs add CRC checksums by default (boto3/botocore ≥ 1.36 under barman and the AWS CLI; an upstream report needed the env opt-out on Terraform 1.11.2+, while OpenTofu 1.12's need is unmeasured), and `use_lockfile` needs conditional writes (`If-None-Match`), which the compat API does not document (oracle/terraform-provider-oci#2323, unmeasured here).
+**Prevention Rule:** Set `AWS_REQUEST_CHECKSUM_CALCULATION=when_required` in the shell or container env (plus `AWS_RESPONSE_CHECKSUM_VALIDATION=when_required` where barman or the AWS CLI run), keep `skip_s3_checksum = true` and `use_lockfile = false` in every `backend "s3"`, and never run two plans or applies against one state at once; drop an opt-out or turn `use_lockfile` on only after the operator measures it on a scratch key (a write without the env var; `aws s3api put-object --if-none-match '*'` twice).
+
+### ⚠️ Helm chart values are version-bound, and open schemas swallow typos
+**Issue:** The approved T038 text spelled Traefik access-log leaf keys the upstream 41.x way (`defaultMode`, `statusCodes: [...]`), but K3s bundles chart 40.1.x, which spells them in lowercase (`logs.access.filters.statuscodes: "400-599"`); its closed `filters` block rejects camelCase, while a mistyped key under an open schema (vault-helm, External Secrets, Reloader; Authentik ships none) renders with exit 0 and is silently ignored.
+**Root Cause:** Values keys belong to the chart version actually deployed, `values.schema.json` catches typos only where it sets `additionalProperties: false`, and for K3s-bundled charts `HelmChart` `spec.set` values override `HelmChartConfig` `valuesContent`.
+**Prevention Rule:** Take key names from the pinned chart's own `values.yaml`/`values.schema.json`, never from the latest docs; write chart defaults explicitly and assert the rendered manifests (for bundled charts, the live Deployment args) in a static check — a clean render proves nothing.
+
+### ⚠️ Origin mTLS (Cloudflare AOP) refuses every connection that bypasses Cloudflare
+**Issue:** Since T043 set Traefik's default `TLSOption` to `RequireAndVerifyClientCert`, every TLS connection that does not come from the Cloudflare edge is refused at the handshake: node-local `curl` probes whose `200` predated T043 now fail by design, and so would any in-cluster caller or uptime check that reaches the origin directly under a public hostname.
+**Root Cause:** Only the Cloudflare edge presents the origin-pull client certificate, and the default `TLSOption` covers every websecure router; with the CA Secret missing or misnamed, Traefik cannot build the option (`CAFiles is required`) and every websecure router breaks while pods stay Ready (liveness is the plain-port `/ping`) and the helm Job succeeds.
+**Prevention Rule:** In-cluster calls use Service DNS (`<service>.<namespace>.svc`), never a public hostname; the only in-cluster exceptions are the Argo CD and Vault OIDC discovery calls to `auth.`, through Cloudflare (FR-046). Change `clientAuth` only in the order CA Secret → `VerifyClientCertIfGiven` (check `TLSClientSubject` in the access log) → `RequireAndVerifyClientCert`, and judge 443 by edge responses, not pod readiness.
+
+### ⚠️ OpenNext on Workers: page GETs are Worker calls, and the build is Linux-only
+**Issue:** Every page GET and every default `next/link` prefetch (two per link — a four-link page reached 9 of the guard's 10 per 30 s) is a billed Worker invocation, and a local Windows `opennextjs-cloudflare build` failed with `Access is denied` at "Bundling the OpenNext server".
+**Root Cause:** OpenNext serves prerendered pages from the Worker rather than as static assets, any path listed in `assets.run_worker_first` skips the free asset path, and OpenNext does not guarantee Windows builds (ADR 0004, ADR 0011).
+**Prevention Rule:** List only `/api/*` in `run_worker_first`, keep `prefetch={false}` on `next/link` (turning prefetch on is a user decision), and serve icons from `public/`; build and measure the Worker in a Linux container or CI only — Windows results are not authoritative.
+
 <!-- SPECKIT START -->
 For additional context about technologies to be used, project structure,
 shell commands, and other important information, read the current plan

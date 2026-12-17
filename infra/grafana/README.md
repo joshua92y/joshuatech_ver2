@@ -1,0 +1,172 @@
+# infra/grafana — Grafana Cloud 관측 자원(T099)
+
+Grafana Cloud 스택(`https://joshuatech.grafana.net/`)의 대시보드 3 · 알림 규칙 13 · mute timing · contact point · 알림 정책을 OpenTofu로 선언한다. 지표 수집(Alloy · k8s-monitoring)은 platform-gitops `platform/monitoring/`(T098)이 맡는다.
+
+## 파일
+
+| 파일 | 내용 |
+|---|---|
+| `versions.tf` | provider 핀 — `grafana/grafana ~> 4.45.0` · `hashicorp/vault ~> 5.11.0`(infra/vault와 같은 핀) |
+| `backend.tf` | 원격 상태 `joshuatech-tfstate` 버킷 · 키 `grafana/terraform.tfstate` |
+| `providers.tf` | Vault 경로 locals · vault provider · 서비스 계정 토큰 ephemeral 읽기 · grafana provider |
+| `data.tf` | Prometheus 데이터 소스 조회 · Discord webhook(Vault) |
+| `variables.tf` | `grafana_url` · `prometheus_datasource_name` · `alert_email`(기본값 없음) · `runbook_base_url` |
+| `alerting.tf` | 규칙 그룹 `jt-platform`(규칙 13 — `alert-rules.json`을 펼친다) · contact point `jt-platform` · mute timing `k3s-upgrade-window` · 알림 정책 |
+| `alert-rules.json` | 규칙 13개의 이름 · 식 · 지속시간 · 요약 · `runbook_url`(저장소 상대 경로 `docs/runbooks/incident-response.md#<slug>` — annotation 값은 `runbook_base_url`을 앞에 붙인 절대 URL) |
+| `dashboards.tf` · `dashboards/*.json` | 폴더 `jt-platform` · 대시보드 `jt-node-ram-budget` · `jt-pod-error-rate`(+ ESO ExternalSecret Ready 아님) · `jt-outbox-kafka` |
+| `outputs.tf` | 폴더 uid · 대시보드 URL · 규칙 이름(비밀 없음) |
+| `.terraform.lock.hcl` | provider 잠금(커밋 대상) |
+
+## 알림 규칙
+
+- 이름 · 식 · 임계 · 지속시간의 **정본은 plan §Observability & Rollback 알림 표 한 곳**이다. 이 디렉터리에는 표를 옮겨 적지 않는다 — `alert-rules.json`이 표를 PromQL로 옮긴 유일한 사본이고, `tests/scripts/grafana-config.tests.ps1`이 규칙마다 표의 행(조건 칸 원문 · 백틱 조각 · 지속시간)에 고정한다. 표에 지속시간이 없는 행은 `for = 0s`다.
+- 평가: 질의 A = 조건이 들어 있는 PromQL(instant) → 식 B = `is_number($A) || is_nan($A) || is_inf($A)`(조건). A에 시리즈가 있으면 발화하고(값이 0이어도), A가 비면 정상(`no_data_state = OK`)이다. 지표가 끊겨 비는 경우는 `MetricsAbsent`(absent() 6개 — `label_replace`로 지표마다 따로 발화 · 각 30m)가 잡는다.
+- `runbook_url` = `var.runbook_base_url`(기본값 `https://github.com/joshua92y/joshuatech_ver2/blob/main/`) + `docs/runbooks/incident-response.md#<slug>`(slug = 규칙 이름의 kebab-case — 약어 경계 포함, 예: `NodeMemoryHigh` → `node-memory-high`. 변환기는 `tests/scripts/runbooks.tests.ps1`과 같은 정의다). 앵커는 T114가 `incident-response.md`에 만든다.
+  - 절대 URL은 승인 문면(저장소 상대 경로)과의 편차이고, 사용자가 2026-12-11에 유지를 결정했다(build-notes 기록 — 알림 메일 · Discord · Grafana UI에서 링크가 열려야 한다). 그래서 링크는 main에 그 문서가 있어야 산다 — 아래 「운영자 절차」 선행 조건.
+- 노드 구분: `NodeMemoryHigh`는 `node_uname_info{nodename=…}`와 `instance`로 맞춰 노드 A = `joshtech-api`(9.5 GiB) · 노드 B = `joshtech-cache`(8.5 GiB)를 고른다. 이 조인이 비면 경보가 조용히 정상으로 남으므로 첫 apply 뒤 실측한다 — 아래 「라이브 실측(T096 인계)」.
+- 업그레이드 창: 모든 규칙에 라벨 `team = platform`이 붙고, 그 라벨을 고르는 하위 정책에 mute timing `k3s-upgrade-window`(일요일 03:00–05:00 `Asia/Seoul`)가 걸린다. 창 안에서는 전송만 멈춘다.
+- `grafana_notification_policy`는 조직의 알림 정책 트리 **전체**를 대체한다(루트 → `jt-platform`).
+
+## 운영자 준비물(apply 전)
+
+1. 스택 Grafana 서비스 계정(역할 Admin — research OBSERVABILITY-D10)과 토큰을 만든다. Viewer 계정(`joshuatech-grafana-viewer` — T096 검사용)과는 다른 계정이다. 토큰은 **만료일을 지정해** 발급한다(1년 — `docs/runbooks/secret-rotation.md` 정책 · 만료 Never 금지) — 그 날짜(값 아님)는 시드 세션 뒤 런북 §4 T099 기록 칸과 회전 캘린더에 적는다(컨트롤러 보정 2026-12-16 · 리뷰 low).
+2. Discord 채널 webhook을 만든다.
+3. 선행 조건 — Vault deny 먼저(T099 보정 2026-12-11 · 리뷰 F1): `infra/vault/policies.tf`의 `eso-platform`에 `kv/data/platform/grafana-cloud/*` · `kv/metadata/platform/grafana-cloud/*` `["deny"]` 두 줄이 있다. `infra/vault`를 plan(기대: `vault_policy.this["eso-platform"]` 1건 update in-place · 0 to destroy) → 검토 → apply하고, `vault policy read eso-platform`으로 정책을 되읽어 그 deny 두 줄이 보인 **뒤에만** 4로 간다.
+   - 이유: store `vault-platform`은 플랫폼 ns 12곳에 열려 있어, deny 없이 값을 쓰면 ExternalSecret 하나로 Admin 토큰 · webhook이 K8s Secret이 된다(data-model §8 「ESO 밖」).
+   - glob `grafana-cloud/*`는 하위 경로만 덮는다 — Alloy가 ESO로 읽는 `kv/platform/grafana-cloud` 자체는 그대로 읽힌다(시험 `vault-deny-1`).
+   - 4의 블록 R · W도 값을 묻기 전에 같은 정책(`sys/policies/acl/eso-platform`)을 다시 읽어 deny 두 줄을 확인한다 — 줄마다 앞뒤 공백을 지우고 공백 연속을 한 칸으로 정규화한 뒤 세 가지를 본다. ① 모든 줄이 한 줄 규칙 꼴(`path "<경로>" { capabilities = [...] }` · 경로 = 영숫자 · `_` · `.` · `/` · `-`와 끝 `*` 하나)이다 — 주석 · 이스케이프 · 보간 · 템플릿 · 여러 줄 꼴이 든 줄은 꼴 밖이다. ② deny 두 줄이 각각 정확히 한 번 있다. ③ `grafana-cloud`가 든 다른 줄이 0이다. 하나라도 어긋나면 `STOP deny-missing`이다(값을 묻지 않는다 · T099 보정 2026-12-16 · 줄 꼴 = 리뷰 보정 2026-12-16 — 근거는 블록 README §1).
+4. 두 값을 Vault kv v2(마운트 `kv`)에 쓴다 — 운영자 블록 쌍 `specs/003-platform-foundation/design/t099-blocks/`(`r1-gx-kv-judge.ps1` 판정 → `w1-gx-kv-seed.ps1` 시드 → `r1-gx-kv-judge.ps1` 판정)으로만 한다. 창 · 차례 · 끝 줄 · 실패 표 · 기록 칸은 [bootstrap.md §4 T099](../../docs/runbooks/bootstrap.md#t099--grafana-iac-자격-kv-시드kvplatformgrafana-cloudiac--alerting)다(T099 보정 2026-12-16). 값은 보안 입력으로만 받고 화면 · argv · 파일 · 클립보드에 내지 않는다(JSON stdin · `-cas=0`):
+   - `kv/platform/grafana-cloud/iac` — 키 `token`
+   - `kv/platform/grafana-cloud/alerting` — 키 `discord_webhook_url`
+   - 첫 apply는 그 절의 「apply 조건」(W 끝 줄 `w1gx=PASS …` 또는 `w1gx=SKIP …` + 같은 판의 R 끝 줄 `r1gx=iac=present(…) alerting=present(…)`)을 채운 뒤에만 한다.
+5. plan을 돌리는 Vault 토큰에는 위 두 경로의 `read`와 child 토큰용 `auth/token/create`가 필요하다.
+
+## 운영자 절차(plan · apply — 에이전트는 실행하지 않는다)
+
+에이전트의 이 스택 검증은 `tests/scripts/grafana-config.tests.ps1`(정적 계약 · `fmt -check` · backend.tf를 뺀 임시 사본의 `init -backend=false` · `validate`)까지다.
+
+흐름(T099 보정 2026-12-16): 첫 apply 전 확인 둘(알림 정책 사전 확인 · 런북 앵커 판정 — 둘 다 읽기 전용) → 1) 창 시작 · Vault 신원 확인 → 2) 토큰 · init · plan → 정지점(요약을 컨트롤러에 붙이고 「plan 확인됨」을 기다린다) → 3) apply → 4) 확인 plan → 5) 창 종료. 변경은 plan → 검토 → apply 순서다(`.claude/rules/infra.md`) — 검토받지 않은 plan은 apply하지 않는다. 블록은 저장소 루트에서 번호 순서대로 하나씩 붙여 넣고, 출력이 기대값인지 본 뒤에 다음 블록으로 간다.
+
+kv 시드 선행(T099 보정 2026-12-16 · 첫 apply 전): 「운영자 준비물」 4의 블록 쌍으로 두 경로를 시드하고 [bootstrap.md §4 T099](../../docs/runbooks/bootstrap.md#t099--grafana-iac-자격-kv-시드kvplatformgrafana-cloudiac--alerting)의 「apply 조건」을 채운 뒤에만 1)로 간다 — 두 경로가 없으면 2)의 plan이 Vault 읽기에서 멈춘다(provider의 ephemeral 읽기와 data 소스가 두 경로를 읽는다).
+
+알림 정책 사전 확인(읽기 전용 · 첫 apply 전 — T099 보정 2026-12-16): `grafana_notification_policy`는 조직의 알림 정책 트리 **전체**를 대체한다(위 「알림 규칙」). 그래서 첫 apply 전에 스택 UI(`https://joshuatech.grafana.net/`)에서 아래 세 화면을 보고, 스택 기본값 말고 다른 것이 하나라도 있으면 멈추고 컨트롤러에 알린다 — 그대로 apply하면 그 정책 트리가 사라진다. 화면 경로와 기본값은 공식 문서 기준 — 실제 화면 확인(VD).
+
+- 알림 정책: Alerts & IRM → Alerting → Notification policies(`/alerting/routes` — Alertmanager 선택 칸이 있으면 `Grafana`) — 기본 정책(Default policy) 하나뿐이고 그 아래 중첩 정책이 0개다.
+- contact point: Alerts & IRM → Alerting → Contact points(`/alerting/notifications`) — 스택 기본 contact point(공식 문서상 `grafana-default-email`) 하나뿐이고 `jt-platform`이 없다.
+- mute timing: Notification policies 화면의 Mute Timings 탭(판에 따라 Time intervals) — 0개다(`k3s-upgrade-window`도 없다 · T096 `mute-1`은 apply 뒤 스택 전체에서 정확히 1개를 기대한다).
+- 컨트롤러에 알리는 꼴(예): `정책 사전 확인: 기본 정책만 · 중첩 0 · contact point 기본 1 · mute timing 0`
+
+선행 조건(T099 보정 2026-12-11 · 리뷰 F2): 알림의 `runbook_url`은 GitHub main의 절대 URL이다(위 「알림 규칙」). 그래서 **첫 apply는 `docs/runbooks/incident-response.md`와 앵커 13개가 main에 들어간 뒤에만 한다** — 그 전에 apply하면 13개 링크가 모두 404다. main 병합은 UD-1에 따라 따로 결정한다. 아래 판정 블록(읽기 전용)을 apply 블록과 따로, 먼저 돌린다. 판정은 제목 개수가 아니라 슬러그 집합을 본다(2026-12-11 보정): 이 checkout의 `alert-rules.json`에서 `runbook_url`의 `#` 뒤 슬러그 13개를 읽고, origin/main 판 문서에 슬러그마다 `#### <slug>` 줄이 정확히 하나인지 본다. 시험 `runbook-anchors`와 같은 규칙이다.
+
+```powershell
+# 판정(읽기 전용 — 첫 apply 전, 저장소 루트에서): 출력 두 줄(exit · slugs)이 모두 기대값일 때만 아래 1)로 간다(T099 보정 2026-12-16 — 이전 「아래 apply 블록으로 간다」).
+git fetch origin main
+git cat-file -e origin/main:docs/runbooks/incident-response.md; "incident-response.md on origin/main: exit=$LASTEXITCODE (기대 0)"
+$slugs = @((Get-Content -Raw -Encoding utf8 infra/grafana/alert-rules.json | ConvertFrom-Json).rules | ForEach-Object { ($_.runbook_url -split '#', 2)[1] })
+$doc = @(git show origin/main:docs/runbooks/incident-response.md | ForEach-Object { $_.TrimEnd() })
+$bad = @($slugs | Where-Object { $h = "#### $_"; @($doc | Where-Object { [string]::Equals($_, $h, [StringComparison]::Ordinal) }).Count -ne 1 })
+"slugs=$($slugs.Count) (기대 13) · 정확히 하나가 아닌 슬러그=[$($bad -join ', ')] (기대 빈 목록)"
+```
+
+```powershell
+# 1) 창 시작 · Vault 신원 확인(읽기 전용 — root 토큰을 넣기 전 · T099 보정 2026-12-16)
+#    창 C · 창 D(새 창) 각각의 첫 줄: docs/runbooks/vault-unseal.md §0 「창 시작 체크리스트(창 B·C·D 첫 줄)」를 그대로 먼저 돈다 — 기대와 하나라도 다르면 멈춘다(창 C는 그 체크리스트 마지막 줄의 admin KUBECONFIG로 port-forward를 띄운다).
+#    창 C(별도 창 · admin kubeconfig): kubectl -n vault port-forward svc/vault 18200:8200
+#    아래 출력 세 줄이 모두 기대값일 때만 2)로 간다. 하나라도 다르면 토큰을 넣지 않고 멈춘다(창 C가 다른 Vault를 가리키거나 Vault가 정상이 아니다).
+"저장소 루트=$(Test-Path infra/grafana/alert-rules.json) (기대 True)"
+$env:VAULT_ADDR = 'http://127.0.0.1:18200'
+curl.exe -s -o NUL -w "%{http_code}`n" http://127.0.0.1:18200/v1/sys/seal-status   # 기대 200
+$ss = curl.exe -s http://127.0.0.1:18200/v1/sys/seal-status | ConvertFrom-Json; "initialized=$($ss.initialized) (기대 True) · sealed=$($ss.sealed) (기대 False) · cluster_name=$($ss.cluster_name) (기대 vault-cluster-d3b29227)"
+```
+
+신원 확인의 근거(T099 보정 2026-12-16): seal-status 명령 두 줄은 vault-unseal.md §0 「도달 경로(유일)」 그대로다(인증 없는 읽기 — 토큰을 보내지 않는다). 기대 `cluster_name`은 bootstrap.md §3 T044 「git 밖 라이브 상태」의 값이고, O-10 · O-8 · W-7 블록도 같은 값으로 판정한다.
+
+plan 파일(T099 보정 2026-12-16): `t099.tfplan`에는 Vault data 소스(`data.vault_kv_secret_v2.alerting`)가 읽은 Discord webhook URL이 암호화되지 않은 채(평문) 들어간다 — plan 파일은 갱신된 상태 사본을 함께 담고, 이 스택은 OpenTofu 상태 · plan 암호화를 쓰지 않는다. 그래서 `tofu show`(사람이 읽는 꼴이든 `-json`이든)나 JSON 변환 · 압축 풀기로 열지 않고, 어느 갈래든(성공 · plan 오류 · apply 오류 · 중단) 지운다: 2)는 plan 전에 남은 파일과 plan 오류일 때, 3)은 apply 성공 · 오류 · 정지점 중단일 때 지우고, 5)는 언제나 다시 지운 뒤 `Test-Path`가 `False`인지 본다.
+
+```powershell
+# 2) 토큰 · init · plan(창 D — 1)의 출력이 모두 기대값일 때만 · T099 보정 2026-12-16). 토큰 입력 꼴 = vault-unseal.md §0 절대 규칙 1
+$env:VAULT_TOKEN = (Read-Host -AsSecureString 'VAULT_TOKEN' | ConvertFrom-SecureString -AsPlainText).TrimEnd("`r", "`n")   # PM에서 붙여넣기
+Set-Clipboard -Value ' '   # 붙여넣은 토큰을 클립보드에서 지운다(클립보드 기록 0 전제 — 1)의 창 시작 체크리스트)
+$env:TF_VAR_alert_email = Read-Host 'alert e-mail'
+Remove-Item infra/grafana/t099.tfplan -ErrorAction SilentlyContinue   # 이전 창에서 남은 plan 파일을 지운다(검토받지 않은 파일을 apply하지 않게)
+$env:AWS_REQUEST_CHECKSUM_CALCULATION = 'when_required'; tofu "-chdir=infra/grafana" init
+tofu "-chdir=infra/grafana" plan "-out=t099.tfplan"; $planRc = $LASTEXITCODE
+if ($planRc -ne 0) { Remove-Item infra/grafana/t099.tfplan -ErrorAction SilentlyContinue }
+"plan exit=$planRc (기대 0) · t099.tfplan 있음=$(Test-Path infra/grafana/t099.tfplan)(exit 0이면 True · 아니면 False — 멈추고 5)로)"
+"alert_email=$env:TF_VAR_alert_email (contact point 이메일 주소 — plan에는 가려져 나오지 않는다 · 정지점에 이 줄을 붙인다)"
+```
+
+정지점(plan 검토 — T099 보정 2026-12-16): 2)의 출력에서 아래 네 가지만 복사해 컨트롤러에 붙이고, 컨트롤러가 「plan 확인됨」 줄을 보낼 때까지 3)을 붙이지 않는다. 그 밖의 출력은 붙이지 않는다. 기대와 다르거나 중단하면 3) · 4) 없이 5)로 간다. 첫 apply 뒤의 plan은 그 변경의 기대값과 비교하고, destroy가 하나라도 있으면 멈춘다(`.claude/rules/infra.md`).
+
+- 개수 줄 — 첫 apply 기대: `Plan: 8 to add, 0 to change, 0 to destroy.`
+- 주소 줄(`# <주소> will be created`) — 첫 apply 기대 8개: `grafana_contact_point.platform` · `grafana_dashboard.platform["node-ram-budget"]` · `grafana_dashboard.platform["outbox-kafka"]` · `grafana_dashboard.platform["pod-error-rate"]` · `grafana_folder.platform` · `grafana_mute_timing.upgrade_window` · `grafana_notification_policy.platform` · `grafana_rule_group.platform`
+- contact point 가림 줄(T099 보정 2026-12-16 · 리뷰 r2) — `grafana_contact_point.platform` 안의 `+ discord {` 줄과 `+ email {` 줄, 그리고 각 줄 바로 밑의 주석 두 줄 `# At least one attribute in this block is (or was) sensitive,` · `# so its contents will not be displayed.`(블록마다 세 줄). 두 블록은 provider 스키마에서 set 중첩 블록이고 sensitive 속성(`discord.url` · `discord.settings` · `email.settings`)을 품어, OpenTofu가 블록 내용 전체를 가린다 — 그래서 이메일 주소(`addresses`) 줄도 webhook(`url`) 줄도 plan에 나오지 않는다. 출력 꼴은 스크래치 실측(tofu 1.12.6 · grafana 4.45.2) — 실제 plan 확인(VD). 블록 안에 값 줄이 보이면 그 줄들은 붙이지 않고 「contact point 가림 아님」만 알린 뒤 5)로 간다(`url` 줄에 `(sensitive value)`가 아닌 값이 보였으면 그것도 알린다 — webhook 회전 여부는 사용자가 정한다).
+- `alert_email=` 줄 — 2)의 마지막 줄이다. contact point 이메일 주소는 plan에서 가려지므로 이 줄로 검토한다(비밀 아님 · 기대: 주소 하나 — `variables.tf` `alert_email` 주석의 대표 메일 정책). 주소를 보려고 plan 파일을 `tofu show`로 열지 않는다(위 「plan 파일」 고지).
+
+```powershell
+# 3) apply(창 D — 컨트롤러의 「plan 확인됨」 줄을 받은 뒤에만 · 정지점에 apply를 쳐야 돈다 · 어느 갈래든 plan 파일을 지운다 · T099 보정 2026-12-16)
+if ((Read-Host '컨트롤러의 「plan 확인됨」을 받았으면 apply 입력(그 밖 = 중단)') -ceq 'apply') {
+  try { tofu "-chdir=infra/grafana" apply t099.tfplan; "apply exit=$LASTEXITCODE (기대 0)" }
+  finally { Remove-Item infra/grafana/t099.tfplan -ErrorAction SilentlyContinue; "t099.tfplan 남음=$(Test-Path infra/grafana/t099.tfplan) (기대 False)" }
+} else { Remove-Item infra/grafana/t099.tfplan -ErrorAction SilentlyContinue; "중단 — apply하지 않았다 · t099.tfplan 남음=$(Test-Path infra/grafana/t099.tfplan) (기대 False) · 4) 없이 5)로" }
+```
+
+```powershell
+# 4) 확인 plan(창 D — 3)에서 apply했을 때만 · -out 없이 plan 파일을 남기지 않는다 · T099 보정 2026-12-16)
+tofu "-chdir=infra/grafana" plan "-detailed-exitcode"; "확인 plan exit=$LASTEXITCODE (기대 0 · 2 = 차이 · 1 = 오류)"
+```
+
+확인 plan 판정(T099 보정 2026-12-16): 출력에 `No changes.`가 있고 exit 0이어야 한다. 차이(exit 2)나 오류(exit 1)면 다시 apply하지 않는다 — 개수 줄과 주소 줄만 컨트롤러에 보고하고 5)로 간다(원인 조사와 다음 조치는 컨트롤러 · 사용자가 정한다).
+
+```powershell
+# 5) 창 종료(어느 갈래든 마지막에 — 성공 · plan 오류 · apply 오류 · 중단 · T099 보정 2026-12-16)
+"저장소 루트=$(Test-Path infra/grafana/alert-rules.json) (기대 True — False면 아래 삭제 · 확인이 엉뚱한 곳을 본다: 저장소 루트로 옮긴 뒤 이 블록을 다시)"
+Remove-Item infra/grafana/t099.tfplan -ErrorAction SilentlyContinue
+Remove-Item Env:VAULT_TOKEN, Env:VAULT_ADDR, Env:TF_VAR_alert_email, Env:AWS_REQUEST_CHECKSUM_CALCULATION -ErrorAction SilentlyContinue
+Test-Path infra/grafana/t099.tfplan   # False
+Test-Path "$env:USERPROFILE\.vault-token"   # False
+# 이어서 docs/runbooks/vault-unseal.md §0 「창 종료 체크리스트(창 D)」의 나머지(창 C port-forward 종료 · 창 A 터널 리스너 종료와 ~/.cloudflared 캐시 토큰 삭제)
+```
+
+- 상태 파일에는 Discord webhook URL이 남는다(contact point 속성 · Vault data 소스 — provider에 write-only 속성이 없다). 서비스 계정 토큰은 ephemeral이라 남지 않는다.
+- 정례 plan은 0 destroy여야 한다(.claude/rules/infra.md).
+
+## 첫 apply 뒤 시험 알림(운영자 · UI — 에이전트는 실행하지 않는다)
+
+T099 보정 2026-12-16. 운영자 절차의 첫 apply(블록 3) 뒤 확인 plan(블록 4)이 `No changes.`이면, contact point `jt-platform`의 두 통합(이메일 · Discord)이 실제로 전달되는지 시험 알림을 이메일 1번 · Discord 1번 보내 본다. 시험 알림 화면 경로는 공식 문서 기준 — 실제 화면 확인(VD).
+
+1. 스택 UI(`https://joshuatech.grafana.net/`) → Alerts & IRM → Alerting → Contact points(`/alerting/notifications`)에서 `jt-platform`을 연다. OpenTofu가 만든(provisioned) contact point라 편집 화면이 잠겨 있을 수 있다 — UI에서 고치지 않는다(고치면 다음 plan에 차이가 난다).
+2. 통합마다 시험 전송(판에 따라 「Test」 단추 또는 더보기 메뉴)으로 기본 시험 알림을 보낸다 — 이메일 통합 한 번, Discord 통합 한 번.
+3. 확인: `alert_email` 주소에 시험 메일이, Discord 채널에 시험 메시지가 몇 분 안에 온다. 도착하지 않으면 다시 apply하지 않는다 — 어느 통합이 안 왔는지만 컨트롤러에 알린다(메일 주소 · webhook 값은 붙이지 않는다).
+4. 시험 전송 단추가 없거나 provisioned라 막혀 있으면 멈추고 그 화면 이름만 컨트롤러에 알린다 — 다른 경로(API · 임시 contact point)는 컨트롤러가 정한다.
+5. 컨트롤러에 알리는 꼴(예): `시험 알림: 이메일 도착 · Discord 도착(KST 시각)`
+
+## 라이브 실측(T096 인계)
+
+`NodeMemoryHigh`는 노드 A · B를 `* on(instance) group_left(nodename) node_uname_info{nodename=…}` 조인으로 가른다. 이 조인은 plan 표에 없는 새 의존이다. 규칙은 `no_data_state = OK`이고 `node_uname_info`는 `MetricsAbsent`의 6개 대상이 아니다. 그래서 조인이 비면 RAM 경보가 아무 알림 없이 영구히 정상으로 남는다(fail-open). 조인이 비는 경우는 `node_uname_info`가 T098 허용 목록에서 빠질 때, `uname -n`이 OCI hostname_label과 다를 때(FQDN 등), `instance` 라벨이 어긋날 때다.
+
+첫 apply 뒤 T096에서 Grafana Explore(데이터 소스 `grafanacloud-joshuatech-prom` · instant 질의)로 아래를 단언하고 결과를 증거로 남긴다.
+
+1. `count by (nodename) (node_uname_info{nodename=~"joshtech-api|joshtech-cache"})` → 정확히 2 시리즈(nodename 둘 · 값 각 1)
+2. `(node_memory_MemTotal_bytes - node_memory_MemAvailable_bytes) * on(instance) group_left(nodename) node_uname_info{nodename="joshtech-api"}` → 정확히 1 시리즈
+3. `(node_memory_MemTotal_bytes - node_memory_MemAvailable_bytes) * on(instance) group_left(nodename) node_uname_info{nodename="joshtech-cache"}` → 정확히 1 시리즈
+4. 대시보드 `jt-node-ram-budget`의 stat 패널 2개(노드 A · 노드 B — 식은 2 · 3과 같다)가 값을 보인다. 1–3과 같은 증거에 함께 기록한다.
+
+하나라도 어긋나면 규칙 · 대시보드를 고치기 전까지 `NodeMemoryHigh`는 감시 공백이다. 노드 재이미징 · 호스트 이름 변경 · T098 허용 목록 변경 뒤에도 다시 돈다. 시험 `readme-live-1`이 2 · 3의 질의를 규칙 식(임계를 뺀 조인)과 대시보드 stat 패널 식에 고정한다.
+
+## 전제(T098 수집 범위)
+
+규칙과 대시보드는 아래 지표가 Grafana Cloud에 도착한다고 전제한다. 이 가운데 `MetricsAbsent`가 지키는 것은 6개뿐이므로, 나머지는 T098의 허용 목록(allowlist) · 스크레이프 선언과 T096 검사로 확인한다.
+
+- node-exporter: `node_memory_MemTotal_bytes` · `node_memory_MemAvailable_bytes` · `node_uname_info` · `node_filesystem_avail_bytes` · `node_filesystem_size_bytes` · textfile `platform_backup_last_success_timestamp`
+- kubelet · cAdvisor: `kubelet_volume_stats_used_bytes` · `kubelet_volume_stats_capacity_bytes` · `container_memory_working_set_bytes`
+- kube-state-metrics: `kube_resourcequota` · `kube_job_status_failed` · `kube_node_status_allocatable` · `kube_pod_container_resource_requests` · `kube_pod_container_status_restarts_total` · `kube_pod_status_ready` · `kube_pod_container_status_last_terminated_reason`
+- 애플리케이션 · 플랫폼: `argocd_app_info` · `vault_core_unsealed` · `cnpg_collector_last_available_backup_timestamp` · `certmanager_certificate_expiration_timestamp_seconds` · `externalsecret_status_condition` · `outbox_pending` · `outbox_oldest_pending_seconds` · `outbox_dead_total` · `kafka_server_replicamanager_underreplicatedpartitions` · `traefik_service_request_duration_seconds_count`
+
+## 검증
+
+```powershell
+pwsh -NoProfile -File tests/scripts/grafana-config.tests.ps1
+```
+
+하네스가 정적 계약과 tofu 셋(`fmt -check` · 임시 사본의 `init -backend=false` · `validate -json`)을 함께 돈다. 실제 디렉터리에서 `init`하지 않는 이유는 운영자가 S3 백엔드로 init한 뒤면 `-backend=false`도 백엔드 프로파일을 읽기 때문이다(tests/infra/tofu.tests.ps1 1b와 같은 방식).

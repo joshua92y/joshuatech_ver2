@@ -1,0 +1,39 @@
+/*
+ * apps/web/src/design/components/Layout.module.css — T091(D11 · D12): 페이지 뼈대. 값은 컴포넌트 토큰(--jt-comp-layout-*)만 쓴다
+ * (날 색 · 크기 리터럴 0 — .claude/rules/web.md 「Design tokens」 · 단위 없는 0과 키워드는 허용). 반응형 slot 체계는 SP-2(FR-031).
+ * 시험: tests/tokens.test.ts tk-4–tk-6.
+ */
+.layout {
+  display: flex;
+  flex-direction: column;
+  gap: var(--jt-comp-layout-gap);
+  box-sizing: border-box;
+  max-width: var(--jt-comp-layout-max-width);
+  margin-inline: auto;
+  padding: var(--jt-comp-layout-padding);
+  color: var(--jt-comp-layout-text);
+  font-family: var(--jt-comp-layout-font-family);
+  font-size: var(--jt-comp-layout-font-size);
+  font-weight: var(--jt-comp-layout-font-weight);
+  line-height: var(--jt-comp-layout-line-height);
+}
+
+.main {
+  display: flex;
+  flex-direction: column;
+  gap: var(--jt-comp-layout-gap);
+}
+
+.main ul {
+  display: flex;
+  flex-direction: column;
+  gap: var(--jt-comp-layout-list-gap);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.footer {
+  color: var(--jt-comp-layout-footer-text);
+  font-size: var(--jt-comp-layout-footer-font-size);
+}

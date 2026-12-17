@@ -1,0 +1,95 @@
+{
+  "rules": [
+    {
+      "name": "NodeMemoryHigh",
+      "for": "10m",
+      "expr": "((node_memory_MemTotal_bytes - node_memory_MemAvailable_bytes > 9.5*2^30) * on(instance) group_left(nodename) node_uname_info{nodename=\"joshtech-api\"}) or ((node_memory_MemTotal_bytes - node_memory_MemAvailable_bytes > 8.5*2^30) * on(instance) group_left(nodename) node_uname_info{nodename=\"joshtech-cache\"})",
+      "summary": "노드 {{ $labels.nodename }} 사용 메모리(MemTotal - MemAvailable)가 경보선(노드 A 9.5 GiB · 노드 B 8.5 GiB)을 10분 넘게 넘었다.",
+      "runbook_url": "docs/runbooks/incident-response.md#node-memory-high"
+    },
+    {
+      "name": "ArgoAppOutOfSync",
+      "for": "15m",
+      "expr": "argocd_app_info{sync_status!=\"Synced\"}",
+      "summary": "Argo CD 앱 {{ $labels.name }}이(가) 15분 넘게 Synced가 아니다(sync_status = {{ $labels.sync_status }}).",
+      "runbook_url": "docs/runbooks/incident-response.md#argo-app-out-of-sync"
+    },
+    {
+      "name": "ArgoAppUnhealthy",
+      "for": "15m",
+      "expr": "argocd_app_info{health_status=~\"Degraded|Missing|Unknown\"}",
+      "summary": "Argo CD 앱 {{ $labels.name }}의 health가 15분 넘게 {{ $labels.health_status }}다.",
+      "runbook_url": "docs/runbooks/incident-response.md#argo-app-unhealthy"
+    },
+    {
+      "name": "CnpgBackupStale",
+      "for": "0s",
+      "expr": "time() - cnpg_collector_last_available_backup_timestamp > 26*3600",
+      "summary": "CNPG {{ $labels.namespace }}/{{ $labels.pod }}의 마지막 사용 가능 백업이 26시간보다 오래됐다.",
+      "runbook_url": "docs/runbooks/incident-response.md#cnpg-backup-stale"
+    },
+    {
+      "name": "PlatformBackupStale",
+      "for": "0s",
+      "expr": "time() - platform_backup_last_success_timestamp > 26*3600",
+      "summary": "플랫폼 백업({{ $labels.component }})의 마지막 성공이 26시간보다 오래됐다(platform-backup.sh · 노드 A).",
+      "runbook_url": "docs/runbooks/incident-response.md#platform-backup-stale"
+    },
+    {
+      "name": "PvcUsageHigh",
+      "for": "0s",
+      "expr": "kubelet_volume_stats_used_bytes / kubelet_volume_stats_capacity_bytes > 0.8",
+      "summary": "PVC {{ $labels.namespace }}/{{ $labels.persistentvolumeclaim }} 사용률이 80%를 넘었다.",
+      "runbook_url": "docs/runbooks/incident-response.md#pvc-usage-high"
+    },
+    {
+      "name": "VaultSealed",
+      "for": "5m",
+      "expr": "vault_core_unsealed == 0",
+      "summary": "Vault {{ $labels.pod }}이(가) 5분 넘게 sealed 상태다.",
+      "runbook_url": "docs/runbooks/incident-response.md#vault-sealed"
+    },
+    {
+      "name": "CertExpiringSoon",
+      "for": "0s",
+      "expr": "certmanager_certificate_expiration_timestamp_seconds - time() < 21*86400",
+      "summary": "인증서 {{ $labels.namespace }}/{{ $labels.name }}의 만료가 21일 안으로 다가왔다.",
+      "runbook_url": "docs/runbooks/incident-response.md#cert-expiring-soon"
+    },
+    {
+      "name": "QuotaNearLimit",
+      "for": "0s",
+      "expr": "kube_resourcequota{type=\"used\"} / ignoring(type) kube_resourcequota{type=\"hard\"} > 0.9",
+      "summary": "ResourceQuota {{ $labels.namespace }}/{{ $labels.resourcequota }}의 {{ $labels.resource }} 사용량이 hard의 90%를 넘었다.",
+      "runbook_url": "docs/runbooks/incident-response.md#quota-near-limit"
+    },
+    {
+      "name": "NodeDiskLow",
+      "for": "0s",
+      "expr": "node_filesystem_avail_bytes{fstype!~\"tmpfs|overlay|squashfs\"} / node_filesystem_size_bytes{fstype!~\"tmpfs|overlay|squashfs\"} < 0.15",
+      "summary": "노드 {{ $labels.instance }}의 {{ $labels.mountpoint }} 여유 공간이 15% 아래다.",
+      "runbook_url": "docs/runbooks/incident-response.md#node-disk-low"
+    },
+    {
+      "name": "OutboxOldestPending",
+      "for": "0s",
+      "expr": "outbox_oldest_pending_seconds > 60",
+      "summary": "{{ $labels.namespace }} outbox의 가장 오래된 미발행 이벤트가 60초를 넘었다(relay {{ $labels.pod }}).",
+      "runbook_url": "docs/runbooks/incident-response.md#outbox-oldest-pending"
+    },
+    {
+      "name": "MetricsAbsent",
+      "for": "30m",
+      "expr": "label_replace(absent(outbox_oldest_pending_seconds{namespace=\"jt-prod\"}), \"absent_metric\", \"outbox_oldest_pending_seconds\", \"\", \"\") or label_replace(absent(platform_backup_last_success_timestamp), \"absent_metric\", \"platform_backup_last_success_timestamp\", \"\", \"\") or label_replace(absent(vault_core_unsealed), \"absent_metric\", \"vault_core_unsealed\", \"\", \"\") or label_replace(absent(cnpg_collector_last_available_backup_timestamp), \"absent_metric\", \"cnpg_collector_last_available_backup_timestamp\", \"\", \"\") or label_replace(absent(certmanager_certificate_expiration_timestamp_seconds), \"absent_metric\", \"certmanager_certificate_expiration_timestamp_seconds\", \"\", \"\") or label_replace(absent(argocd_app_info), \"absent_metric\", \"argocd_app_info\", \"\", \"\")",
+      "summary": "지표 {{ $labels.absent_metric }}이(가) 30분 넘게 수집되지 않는다 — 이 지표에 기대는 알림이 조용히 통과할 수 있다(스크레이프 단절).",
+      "runbook_url": "docs/runbooks/incident-response.md#metrics-absent"
+    },
+    {
+      "name": "UpgradeJobFailed",
+      "for": "0s",
+      "expr": "kube_job_status_failed{namespace=\"system-upgrade\"} > 0",
+      "summary": "system-upgrade Job {{ $labels.job_name }}이(가) 실패했다(K3s 업그레이드 · SUC Plan).",
+      "runbook_url": "docs/runbooks/incident-response.md#upgrade-job-failed"
+    }
+  ]
+}

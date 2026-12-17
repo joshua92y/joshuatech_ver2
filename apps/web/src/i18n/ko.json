@@ -1,0 +1,27 @@
+{
+  "site": {
+    "title": "JoshuaTech",
+    "description": "배운 것을 공개하며 만드는 개발자 포트폴리오입니다."
+  },
+  "nav": {
+    "label": "언어 선택",
+    "locale": {
+      "ko": "한국어",
+      "en": "English",
+      "ja": "日本語"
+    }
+  },
+  "project": {
+    "heading": "프로젝트 소개",
+    "body": "JoshuaTech v2는 SaaS 수준의 규율로 운영하는 개발자 포트폴리오 플랫폼입니다. 설계와 학습 과정을 노트로 공개합니다."
+  },
+  "notes": {
+    "heading": "학습 노트",
+    "empty": "아직 공개된 노트가 없습니다.",
+    "readingTime": "{minutes}분 읽기",
+    "translationMissing": "번역 없음"
+  },
+  "footer": {
+    "text": "JoshuaTech — 배운 것을 공개합니다."
+  }
+}

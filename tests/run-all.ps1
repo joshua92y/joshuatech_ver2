@@ -80,6 +80,85 @@ $c = $LASTEXITCODE
 Write-Host ($o.TrimEnd())
 Check 'kafka-harness' ($c -eq 0 -and $o -match '(?m)^\d+ passed, 0 failed\r?$') "exit=$c; see kafka harness test output above"
 
+# 1b2a5. identity-harness (T078) — tests/scripts/identity-tests.tests.ps1: tests/platform/identity.tests.ps1 단위 테스트(US4 신원 · Access 경계 · 교환 · authz-assert 단언;
+#        가짜 kubectl · curl 심 · 실제 클러스터 · 공개 호스트 접근 없음 · 약 1.5분). 1b2a1과 같은 규율(요약 줄 'N passed, 0 failed' · 빈 출력 · 크래시 = FAIL).
+$o = pwsh -NoProfile -ExecutionPolicy Bypass -File tests/scripts/identity-tests.tests.ps1 2>&1 | Out-String
+$c = $LASTEXITCODE
+Write-Host ($o.TrimEnd())
+Check 'identity-harness' ($c -eq 0 -and $o -match '(?m)^\d+ passed, 0 failed\r?$') "exit=$c; see identity harness test output above"
+
+# 1b2a6. e2e-selftest (T077 · T079) — node e2e/lib/launch.mjs selftest: Playwright 브라우저 0 selftest(config-hygiene · static-gate · tracked-files ·
+#        순수 함수 · scan-needle 양성 대조 — 공개 호스트 · 자격 0). @playwright/test가 없으면 런처가 첫 줄 'SKIP e2e-selftest tests -- ' + exit 0으로 끝난다 —
+#        그때만 SKIP 허용(1b2b와 같은 규율). 그 밖에는 exit 0 이면서 요약 줄 'N passed, 0 failed'가 있어야 PASS.
+$o = node e2e/lib/launch.mjs selftest 2>&1 | Out-String
+$c = $LASTEXITCODE
+Write-Host ($o.TrimEnd())
+if ($c -eq 0 -and $o -match '\ASKIP e2e-selftest tests -- ') { Write-Host 'SKIP e2e-selftest -- allowed (@playwright/test not installed; see SKIP line above)' }
+else { Check 'e2e-selftest' ($c -eq 0 -and $o -match '(?m)^\d+ passed, 0 failed\r?$') "exit=$c; see e2e selftest output above" }
+
+# 1b2a7. content (T090) — pnpm --filter @jt/content --fail-if-no-match test: 콘텐츠 로더 vitest(T086 계약 48 + T090 자기 시험 · 픽스처 · 실제 노트 2편 · 네트워크 0).
+#        packages/content/node_modules/vitest가 없으면 SKIP(설치 전 — 1b2a6과 같은 규율). pnpm이 PATH에 없으면 FAIL 줄(가드 없이 부르면
+#        $ErrorActionPreference = 'Stop'이 run-all 전체를 멈춘다). 그 밖에는 exit 0 이면서 요약 줄 'Tests  N passed (N)'(실패 · 건너뜀 0)이 있어야 PASS.
+#        판정 전에 ANSI 이스케이프(CSI)를 지운다 — 환경에 FORCE_COLOR가 있으면 vitest 요약 줄이 색 코드와 섞여 나와 거짓 FAIL이 된다(T090 리뷰 C RC-3).
+if (-not (Test-Path 'packages/content/node_modules/vitest')) { Write-Host 'SKIP content -- allowed (packages/content dependencies not installed)' }
+elseif (-not (Get-Command pnpm -ErrorAction SilentlyContinue)) { Check 'content' $false 'pnpm not found on PATH' }
+else {
+    $o = pnpm --filter @jt/content --fail-if-no-match test 2>&1 | Out-String
+    $c = $LASTEXITCODE
+    Write-Host ($o.TrimEnd())
+    $plain = $o -replace '\x1b\[[0-?]*[ -/]*[@-~]', ''
+    Check 'content' ($c -eq 0 -and $plain -match '(?m)^\s*Tests\s+(\d+) passed \(\1\)\s*$') "exit=$c; see content vitest output above"
+}
+
+# 1b2a8. web-scaffold (T091 · T092) — pnpm --filter @jt/web --fail-if-no-match exec vitest run --exclude "scripts/**": apps/web 시험 가운데 tests/(T091 자기 시험 +
+#        T092 BFF 어댑터 · 라우트 · gateway 빈틈 · 원문 가드)와 src/(T089 gateway · 오라클 — T092에서 초록)를 돈다(네트워크 0). scripts/bundle-budget.test.mjs(T093까지
+#        빨강)만 뺀다 — T093이 전체 test로 넓힌다. apps/web/node_modules/next가 없으면 SKIP(의존 설치 전). pnpm이 PATH에 없으면 FAIL 줄. 그 밖에는 exit 0 이면서
+#        ANSI를 지운 요약 줄 'Tests  N passed (N)'(실패 · 건너뜀 0)이 있어야 PASS(1b2a7과 같은 규율).
+if (-not (Test-Path 'apps/web/node_modules/next')) { Write-Host 'SKIP web-scaffold -- allowed (apps/web T091 dependencies not installed)' }
+elseif (-not (Get-Command pnpm -ErrorAction SilentlyContinue)) { Check 'web-scaffold' $false 'pnpm not found on PATH' }
+else {
+    $o = pnpm --filter @jt/web --fail-if-no-match exec vitest run --exclude "scripts/**" 2>&1 | Out-String
+    $c = $LASTEXITCODE
+    Write-Host ($o.TrimEnd())
+    $plain = $o -replace '\x1b\[[0-?]*[ -/]*[@-~]', ''
+    Check 'web-scaffold' ($c -eq 0 -and $plain -match '(?m)^\s*Tests\s+(\d+) passed \(\1\)\s*$') "exit=$c; see web scaffold vitest output above"
+}
+
+# 1b2a9. ram-budget-harness (T097) — tests/scripts/ram-budget-tests.tests.ps1: tests/platform/ram-budget.tests.ps1 단위 테스트(SC-005 RAM 예산 표본 ·
+#        T101 ram-report.md 결속 [gate] · 가짜 kubectl · oci 심 · 실제 클러스터 · OCI 접근 없음 · 약 2.5–4분). 1b2a1과 같은 규율: exit 0 이면서
+#        요약 줄 'N passed, 0 failed'가 있어야 PASS(빈 출력 · 크래시 = FAIL). 선택 실행(RAM_BUDGET_HARNESS_TESTS_ONLY) · 사본 시험
+#        (RAM_BUDGET_HARNESS_SCRIPT)이면 요약 줄 끝에 접미가 붙어 이 판정을 통과하지 못한다.
+$o = pwsh -NoProfile -ExecutionPolicy Bypass -File tests/scripts/ram-budget-tests.tests.ps1 2>&1 | Out-String
+$c = $LASTEXITCODE
+Write-Host ($o.TrimEnd())
+Check 'ram-budget-harness' ($c -eq 0 -and $o -match '(?m)^\d+ passed, 0 failed\r?$') "exit=$c; see ram-budget harness test output above"
+
+# 1b2a10. workers-usage-harness (T097) — tests/scripts/workers-usage-tests.tests.ps1: tests/platform/workers-usage.tests.ps1 단위 테스트(Workers 사용량 ·
+#         가짜 curl 심 · Cloudflare API 접근 없음 · 약 1분). 1b2a9와 같은 규율(WORKERS_USAGE_HARNESS_TESTS_ONLY · WORKERS_USAGE_HARNESS_SCRIPT 접미).
+$o = pwsh -NoProfile -ExecutionPolicy Bypass -File tests/scripts/workers-usage-tests.tests.ps1 2>&1 | Out-String
+$c = $LASTEXITCODE
+Write-Host ($o.TrimEnd())
+Check 'workers-usage-harness' ($c -eq 0 -and $o -match '(?m)^\d+ passed, 0 failed\r?$') "exit=$c; see workers-usage harness test output above"
+
+# 1b2a10a. observability-harness (T096) — tests/scripts/observability-tests.tests.ps1: tests/platform/observability.tests.ps1 단위 테스트(Grafana Cloud
+#          Prometheus · Loki · Tempo · 알림 규칙 · mute timing · 사용량 + Sentry · [gate] until T098 · T099 · T100 · 가짜 curl 심 · 합성 tasks.md · 실제 Grafana ·
+#          Sentry 접근 없음 · 자식 HOME 계열 임시 · 정적 드리프트(규칙 13 = alert-rules.json = plan 표 · absent() 6 · runbook_url 절대 접두 · README 조인 질의 ·
+#          quickstart US7 보정 문단) · 약 6–8분(r3 2026-12-16 — 무거운 실행 17개)). 1b2a9와 같은 규율(OBSERVABILITY_HARNESS_TESTS_ONLY · OBSERVABILITY_HARNESS_SCRIPT 접미).
+$o = pwsh -NoProfile -ExecutionPolicy Bypass -File tests/scripts/observability-tests.tests.ps1 2>&1 | Out-String
+$c = $LASTEXITCODE
+Write-Host ($o.TrimEnd())
+Check 'observability-harness' ($c -eq 0 -and $o -match '(?m)^\d+ passed, 0 failed\r?$') "exit=$c; see observability harness test output above"
+
+# 1b2a11. cutover-harness (T103) — tests/scripts/cutover-tests.tests.ps1: tests/platform/cutover.tests.ps1 단위 테스트(가짜 gh · dig · curl · oci · ssh ·
+#         cloudflared 심 · 합성 기록 · 실제 DNS · 공개 호스트 · OCI · GitHub 접근 없음 · 약 2–2.5분). 자식 프로세스의 HOME · USERPROFILE · APPDATA · LOCALAPPDATA · OneDrive*는 임시
+#         디렉터리다(2026-12-11 사고 — 변이 실행이 실제 ~/.cloudflared 토큰 캐시를 지웠다). 자기검사 SELF-cloudflared는 실행 전후 실제
+#         ~/.cloudflared 목록(이름 · 시각만)을 대조해 달라지면 FAIL — 운영자의 `cloudflared access tcp` 리스너가 실행 중 토큰을 새로 받아도
+#         FAIL이 난다: 그때는 문구의 파일 이름을 보고 리스너 갱신인지 판단한 뒤 다시 돌린다. 1b2a9와 같은 규율(CUTOVER_HARNESS_TESTS_ONLY 접미).
+$o = pwsh -NoProfile -ExecutionPolicy Bypass -File tests/scripts/cutover-tests.tests.ps1 2>&1 | Out-String
+$c = $LASTEXITCODE
+Write-Host ($o.TrimEnd())
+Check 'cutover-harness' ($c -eq 0 -and $o -match '(?m)^\d+ passed, 0 failed\r?$') "exit=$c; see cutover harness test output above"
+
 # 1b2b. backup-verify (T048) — tests/scripts/backup-verify.tests.ps1: scripts/backup-verify.ps1 하네스(진짜 age · age-keygen · tar · vault ·
 #       파이썬 sqlite3 + 가짜 oci 심 · 실행마다 임시 픽스처 · 실제 OCI · 클러스터 · 개인키 접근 없음 · 약 3분). 하네스가 설정됐을 때 요약 줄에 접미를 붙이는 환경 변수가 하나 더 있다(BACKUP_VERIFY_SCRIPT).
 #       도구가 없으면 하네스가 첫 줄 'SKIP backup-verify tests -- ' + exit 0으로 끝난다 — 그때만 SKIP 허용(1b3과 같은 규율).
@@ -136,6 +215,29 @@ Check 'ci-publish-pod' ($c -eq 0 -and $o -match '(?m)^\d+ passed, 0 failed\r?$')
 $m = [regex]::Match($o, '(?m)^(\d+) skipped\b')
 if ($m.Success -and [int]$m.Groups[1].Value -gt 0) { Write-Host "NOTE ci-publish-pod -- $($m.Groups[1].Value) execution cases skipped (see SKIP lines above)" }
 
+# 1b7. gitops-base-sync (T075) — tests/scripts/gitops-base-sync.tests.ps1: 모노레포 refs/remotes/origin/main의 apps/<pod>/deploy/base ↔ 형제 클론
+#       ../platform-gitops(주 체크아웃의 형제 · remote.origin.url = github.com의 joshua92y/platform-gitops · 부분 클론 아님)
+#       refs/remotes/origin/main의 apps/<pod>/base 대조(항목 1개 이상 + 이름 집합 · blob id · mode 정확 일치 · 동기화 표의 pod마다 · fetch
+#       없음 · 대조한 두 커밋 출력) + 대조 함수의 자기 시험(gbs-* — 가짜 git 저장소 · 네트워크 불필요 · 약 2분). 모노레포 작업 트리 ≠
+#       모노레포 origin/main은 INFO 「발행 대기」 줄뿐이다(FAIL 아님).
+#       두 클론이 낡았으면 이 슬롯 전에 fetch한다(하네스는 fetch하지 않는다).
+#       판정은 1b6과 같은 양성 증거 규율: exit 0 이면서 요약 줄 'N passed, 0 failed'가 있어야 PASS(빈 출력 · 크래시 = FAIL). 선택 실행
+#       (GITOPS_BASE_SYNC_TESTS_ONLY)이면 요약 줄 끝에 접미가 붙어 이 판정을 통과하지 못한다. 형제 클론이 없을 때만 그 pod 행이 SKIP이고
+#       하네스가 'N skipped' 줄을 찍는다 — 판정 줄과 별도로 NOTE 한 줄을 찍는다(1b6과 같은 꼴). 모노레포 PR CI에는 두지 않는다 — 순서가
+#       이미지 → 매니페스트라서 과제 마감의 이 슬롯이 강제한다(설계 design/t075-design.md D2).
+$o = pwsh -NoProfile -ExecutionPolicy Bypass -File tests/scripts/gitops-base-sync.tests.ps1 2>&1 | Out-String
+$c = $LASTEXITCODE
+Write-Host ($o.TrimEnd())
+Check 'gitops-base-sync' ($c -eq 0 -and $o -match '(?m)^\d+ passed, 0 failed\r?$') "exit=$c; see gitops-base-sync harness output above"
+$m = [regex]::Match($o, '(?m)^(\d+) skipped\b')
+if ($m.Success -and [int]$m.Groups[1].Value -gt 0) { Write-Host "NOTE gitops-base-sync -- $($m.Groups[1].Value) pod(s) skipped: sibling clone ../platform-gitops not found (see SKIP lines above)" }
+
+# 1b8. ci-authz-model (T082) — OpenFGA CI 잡과 모델 시험의 정적 검사. 종료 코드와 성공 요약을 함께 확인한다.
+$o = pwsh -NoProfile -ExecutionPolicy Bypass -File tests/scripts/ci-authz-model.tests.ps1 2>&1 | Out-String
+$c = $LASTEXITCODE
+Write-Host ($o.TrimEnd())
+Check 'ci-authz-model' ($c -eq 0 -and $o -match '(?m)^\d+ passed, 0 failed\r?$') "exit=$c; see ci-authz-model test output above"
+
 # 1c. specs index freshness — 이 검사는 낡은 인덱스를 발견하면 specs/README.md를 갱신하는 부작용이 있다(FAIL이면 diff를 검토하고 커밋한다)
 $o = pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/update-specs-index.ps1 2>&1 | Out-String
 Check 'specs-index-fresh' ($LASTEXITCODE -eq 0 -and $o -match '\(unchanged\)') ("exit=$LASTEXITCODE; $($o.Trim()) -- if stale: README was regenerated now, review and commit specs/README.md; if error: fix the spec header and rerun")
@@ -150,7 +252,7 @@ else { Check 'platform' ($c -eq 0 -and $o -match '(?m)^test files: \d+ passed, 0
 
 # 1e. adr-madr (T004 자리, 본체 T016·T017) — tests/decisions/madr.tests.ps1 + tests/memory/memory-docs.tests.ps1.
 #     각 테스트 파일은 자기 대상 문서가 "전부" 없을 때만 첫 줄 'SKIP <name> tests -- ' + exit 0으로 끝난다
-#     (madr: docs/decisions/00{02..10}-*.md 0/9, T018–T026 전; memory-docs: memory 2 파일 모두 부재, T027–T028 전).
+#     (madr: docs/decisions/00{02..11}-*.md 0/10, T018–T026 전; memory-docs: memory 2 파일 모두 부재, T027–T028 전).
 #     부분 존재 = 전체 단언(fail closed). 실행된 파일이 모두 그 SKIP이면 슬롯도 SKIP(FAIL 아님); 아니면 Check로 판정.
 $adrTests = @(@('tests/decisions/madr.tests.ps1', 'tests/memory/memory-docs.tests.ps1') | Where-Object { Test-Path -LiteralPath (Join-Path $repo $_) })
 if ($adrTests.Count -eq 0) {
@@ -258,6 +360,29 @@ $o = pwsh -NoProfile -ExecutionPolicy Bypass -File tests/docs/restore-drill.test
 $c = $LASTEXITCODE
 Write-Host ($o.TrimEnd())
 Check 'restore-drill' ($c -eq 0 -and $o -match '(?m)^\d+ passed, 0 failed\r?$') "exit=$c; see restore-drill test output above"
+
+# 1o. openfga-stores (T082) — 실물 캡처를 재생해 store 및 모델의 판정과 멱등 쓰기를 검사한다.
+$o = pwsh -NoProfile -ExecutionPolicy Bypass -File tests/infra/openfga-stores.tests.ps1 2>&1 | Out-String
+$c = $LASTEXITCODE
+Write-Host ($o.TrimEnd())
+Check 'openfga-stores' ($c -eq 0 -and $o -match '(?m)^\d+ passed, 0 failed\r?$') "exit=$c; see openfga-stores harness output above"
+
+# 1p. runbooks (T114 · T106) — tests/scripts/runbooks.tests.ps1: docs/runbooks 런북 8종의 정적 계약(다섯 절 · 필수 어구 · 낡은 문장 0 · 색인 ·
+#     상호 링크 · incident-response 앵커 ↔ infra/grafana/alert-rules.json runbook_url 교차 대조 ir-10 — 파일이 없으면 FAIL). 1n과 같은 규율:
+#     SKIP 없이 fail closed, exit 0 이면서 요약 줄 'N passed, 0 failed'가 있어야 PASS(빈 출력 = FAIL).
+$o = pwsh -NoProfile -ExecutionPolicy Bypass -File tests/scripts/runbooks.tests.ps1 2>&1 | Out-String
+$c = $LASTEXITCODE
+Write-Host ($o.TrimEnd())
+Check 'runbooks' ($c -eq 0 -and $o -match '(?m)^\d+ passed, 0 failed\r?$') "exit=$c; see runbooks test output above"
+
+# 1q. grafana-config (T099) — tests/scripts/grafana-config.tests.ps1: infra/grafana 정적 계약(알림 13 · runbook_url 절대 접두 + #<slug> · kebab
+#     변환기 바이트 일치 · Vault deny 경계 · 대시보드 · 비밀 0) + tofu fmt -check · backend.tf를 뺀 사본의 init -backend=false · validate(자격 0 ·
+#     자식 HOME 계열 임시 · ^TF_ 변수 제거). tofu가 PATH에 없으면 fmt · validate 사례가 FAIL(SKIP 없음). 사본에 provider 캐시가 없으면 init이
+#     registry에서 받는다(네트워크). 1p와 같은 규율: exit 0 이면서 요약 줄 'N passed, 0 failed'가 있어야 PASS.
+$o = pwsh -NoProfile -ExecutionPolicy Bypass -File tests/scripts/grafana-config.tests.ps1 2>&1 | Out-String
+$c = $LASTEXITCODE
+Write-Host ($o.TrimEnd())
+Check 'grafana-config' ($c -eq 0 -and $o -match '(?m)^\d+ passed, 0 failed\r?$') "exit=$c; see grafana-config test output above"
 
 # 2. CLAUDE.md <= 200 lines
 $n = if (Test-Path CLAUDE.md) { (Get-Content CLAUDE.md).Count } else { -1 }

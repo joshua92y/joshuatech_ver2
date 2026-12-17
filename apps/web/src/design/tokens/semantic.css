@@ -1,0 +1,50 @@
+/*
+ * apps/web/src/design/tokens/semantic.css — T091(D12 · FR-031): 의미 토큰(--jt-sys-*) — 용도 이름 · 테마에 따라 바뀐다.
+ * 각 값은 primitive(--jt-ref-*) · 같은 층(--jt-sys-*)만 참조한다. 테마는 prefers-color-scheme 미디어 규칙 안에서 이 층만 다시 잇는다
+ * (.claude/rules/web.md:54 — primitive와 component 배선은 그대로다 · 테마 쿠키 0 — web.md:35).
+ * light-dark 함수는 쓰지 않는다 — LightningCSS가 값을 --lightningcss-* 사슬로 바꿔 「sys는 ref · sys만 참조」가 거짓이 된다(D12).
+ * 셀렉터는 정확히 :root만 둔다(미디어 규칙 안의 :root도 탐침이 센다 — e2e/lib/site-probe.ts).
+ * 시험: tests/tokens.test.ts tk-2 · tk-6.
+ */
+:root {
+  --jt-sys-color-text: var(--jt-ref-color-neutral-900);
+  --jt-sys-color-text-muted: var(--jt-ref-color-neutral-600);
+  --jt-sys-color-surface: var(--jt-ref-color-neutral-50);
+  --jt-sys-color-border: var(--jt-ref-color-neutral-300);
+  --jt-sys-color-accent: var(--jt-ref-color-blue-700);
+  --jt-sys-color-notice-surface: var(--jt-ref-color-amber-100);
+  --jt-sys-color-notice-text: var(--jt-ref-color-amber-800);
+  --jt-sys-color-notice-border: var(--jt-ref-color-amber-300);
+
+  --jt-sys-space-xs: var(--jt-ref-space-1);
+  --jt-sys-space-sm: var(--jt-ref-space-2);
+  --jt-sys-space-md: var(--jt-ref-space-4);
+  --jt-sys-space-lg: var(--jt-ref-space-6);
+  --jt-sys-space-xl: var(--jt-ref-space-8);
+
+  --jt-sys-radius-md: var(--jt-ref-radius-2);
+  --jt-sys-radius-pill: var(--jt-ref-radius-full);
+  --jt-sys-border-width: var(--jt-ref-border-width-1);
+  --jt-sys-size-content: var(--jt-ref-size-48);
+
+  --jt-sys-font-family-body: var(--jt-ref-font-family-sans);
+  --jt-sys-font-size-body: var(--jt-ref-font-size-2);
+  --jt-sys-font-size-small: var(--jt-ref-font-size-1);
+  --jt-sys-font-weight-regular: var(--jt-ref-font-weight-400);
+  --jt-sys-font-weight-strong: var(--jt-ref-font-weight-700);
+  --jt-sys-line-height-body: var(--jt-ref-line-height-normal);
+  --jt-sys-line-height-tight: var(--jt-ref-line-height-tight);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --jt-sys-color-text: var(--jt-ref-color-neutral-100);
+    --jt-sys-color-text-muted: var(--jt-ref-color-neutral-400);
+    --jt-sys-color-surface: var(--jt-ref-color-neutral-900);
+    --jt-sys-color-border: var(--jt-ref-color-neutral-700);
+    --jt-sys-color-accent: var(--jt-ref-color-blue-300);
+    --jt-sys-color-notice-surface: var(--jt-ref-color-amber-900);
+    --jt-sys-color-notice-text: var(--jt-ref-color-amber-300);
+    --jt-sys-color-notice-border: var(--jt-ref-color-amber-800);
+  }
+}
