@@ -12,6 +12,9 @@
 // 부재 단언마다 양성 짝을 둔다(D15): 판독기 · 판정식 대조 · ja 배지 2 ↔ ko 배지 0 · 스캔 수 하한 · 필수 파일.
 // 리뷰 고침 ①(RB-4 · 2026-11-30): pg-7 금지 토큰에 cookieStore · .cookies.set( · set-cookie(대소문자 무관)를 더했다 — 빨강 = 새 토큰마다
 //   심은 꼴 대조가 놓침(토큰 추가 전) · 표시 코드 적중은 추가 뒤에도 0.
+// T100 보정 2026-12-17(설계 t100-design.md D6 — 지우지 않고 새 불변식으로): src/observability/**(브라우저 Sentry 옵션 · 스크럽 — 표시 코드가
+//   아니다)를 pg-7 범위에서 뺀다. 그 모듈은 Sentry 데이터에서 지우려고 Set-Cookie 머리 이름을 적는다. 대신 그 자리의 쿠키 · 저장소 API 0은
+//   tests/sentry-client.test.ts sn-3g가 같은 API 토큰(머리 이름 하나만 뺀)으로 본다.
 
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -94,10 +97,10 @@ const ICON_BANNED: ReadonlyArray<readonly [string, RegExp]> = [
   ['href=(외부 참조)', /href\s*=/i],
 ];
 
-/** pg-7 범위(D11 · D9 ① 확장자) — 여집합 꼴 「app/** · src/** − {app/api/**, src/lib/**}」 ∪ 표시 lib 둘 */
+/** pg-7 범위(D11 · D9 ① 확장자) — 여집합 꼴 「app/** · src/** − {app/api/**, src/lib/**, src/observability/**}」 ∪ 표시 lib 둘(T100 보정 — src/observability) */
 const SOURCE_EXTENSIONS = ['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs'];
 const SCAN_ROOTS = ['app', 'src'];
-const SCAN_EXCLUDED = ['app/api', 'src/lib'];
+const SCAN_EXCLUDED = ['app/api', 'src/lib', 'src/observability'];
 const DISPLAY_LIBS = ['src/lib/image-loader.ts', 'src/lib/image-fallback.ts'];
 const SCAN_REQUIRED = ['app/[lang]/page.tsx', 'src/design/components/Nav.tsx', 'src/lib/image-fallback.ts'];
 const SCAN_MIN = 10;
@@ -367,7 +370,7 @@ describe('app/[lang]/page.tsx — hello 페이지(D11)', () => {
     check(mocked.calls.length === 0, 'pg-5 잘못된 lang에서 getStudyNotes 호출 0');
   });
 
-  it('pg-7 쿠키 · 저장소 0(표시 코드) — 여집합 꼴 「app/** · src/** − {app/api/**, src/lib/**}」 ∪ 표시 lib 둘의 소스 파일 원문에 document.cookie · cookies( · localStorage · cookieStore · .cookies.set( · set-cookie(대소문자 무관) 0 · 스캔 수 ≥ 10 · page.tsx · Nav.tsx · image-fallback.ts 포함 / 양성 짝: 심은 document.cookie · cookieStore · .cookies.set( · Set-Cookie를 판정 함수가 잡는다', () => {
+  it('pg-7 쿠키 · 저장소 0(표시 코드) — 여집합 꼴 「app/** · src/** − {app/api/**, src/lib/**, src/observability/**(T100 보정 — sn-3g가 본다)}」 ∪ 표시 lib 둘의 소스 파일 원문에 document.cookie · cookies( · localStorage · cookieStore · .cookies.set( · set-cookie(대소문자 무관) 0 · 스캔 수 ≥ 10 · page.tsx · Nav.tsx · image-fallback.ts 포함 / 양성 짝: 심은 document.cookie · cookieStore · .cookies.set( · Set-Cookie를 판정 함수가 잡는다', () => {
     check(isDeepStrictEqual(storageHits('const c = document.cookie;'), ['document.cookie']), 'pg-7 판정식 대조: 심은 document.cookie를 잡는다(설계 양성 짝)');
     check(
       isDeepStrictEqual(storageHits('await cookies(); localStorage.getItem(k);'), ['cookies(', 'localStorage']),
@@ -388,8 +391,10 @@ describe('app/[lang]/page.tsx — hello 페이지(D11)', () => {
     check(files.length >= SCAN_MIN, 'pg-7 스캔한 파일 수 ≥ 10(범위 축소 방지)');
     const missing = SCAN_REQUIRED.filter((rel) => !files.includes(rel));
     check(missing.length === 0, `pg-7 스캔 목록 ⊇ 필수 파일(표시 lib 되넣기 포함) — 빠짐: ${missing.join(' · ')}`);
-    const outside = files.filter((rel) => (rel.startsWith('app/api/') || rel.startsWith('src/lib/')) && !DISPLAY_LIBS.includes(rel));
-    check(outside.length === 0, 'pg-7 BFF · 게이트웨이 자리(app/api/** · 표시 lib 둘 밖 src/lib/**)는 범위 밖');
+    const outside = files.filter(
+      (rel) => (rel.startsWith('app/api/') || rel.startsWith('src/lib/') || rel.startsWith('src/observability/')) && !DISPLAY_LIBS.includes(rel),
+    );
+    check(outside.length === 0, 'pg-7 BFF · 게이트웨이 자리(app/api/** · 표시 lib 둘 밖 src/lib/**) · Sentry 옵션 자리(src/observability/**)는 범위 밖');
     const hits = files.flatMap((rel) => {
       const found = storageHits(readFileSync(join(WEB, rel), 'utf8'));
       return found.length === 0 ? [] : [`${rel}(${found.join(',')})`];

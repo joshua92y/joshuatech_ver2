@@ -18,6 +18,9 @@
 //   .tsx · .jsx의 </는 닫는 태그다. 파일 끝 상태가 코드가 아니면(닫히지 않은 블록 주석 · 템플릿) 그 파일은 위반이다(닫힌 쪽).
 //   남는 모호함(설계 D9 「남는 모호함」 그대로): ) · } 바로 뒤의 정규식은 나눗셈으로 읽힌다 · JSX 텍스트는 파싱하지 않는다.
 // 범위(bd-2): apps/web 소스 확장자 전체 − {scripts/**, tests/**, node_modules, .next, .open-next}(루트 진입 파일 포함 — 〔B-12〕).
+// T100 보정 2026-12-17(설계 t100-design.md §5 「T091 시험의 처리」 · C-2): bd-2 필수 파일에 instrumentation-client.ts · src/observability/sentry-client.ts.
+//   sn-2(Sentry import 간선 정확히 둘)는 이 파일의 스캐너 · 스캔 집합을 그대로 쓰려고 여기 둔다 — 짝 사례 sn-1 · sn-3 · sn-4 = sentry-client.test.ts ·
+//   sn-5 = sentry-config.test.ts. 빨강(구현 전): instrumentation-client.ts 부재 → bd-2 필수 파일 · sn-2 간선 단언 실패.
 // 시험 단언은 값을 출력하지 않는다 — 실패 메시지는 사례 id · 파일 · 규칙만이다.
 
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -54,15 +57,17 @@ const BT = String.fromCharCode(0x60);
 const SOURCE_EXT = /\.(?:ts|tsx|mts|cts|js|jsx|mjs|cjs)$/;
 const EXCLUDED_TOP = new Set(['scripts', 'tests']);
 const EXCLUDED_ANY = new Set(['node_modules', '.next', '.open-next']);
-/** bd-2 필수 파일(공허 방지 · 범위 축소 방지) */
+/** bd-2 필수 파일(공허 방지 · 범위 축소 방지 — T100: 클라이언트 Sentry 진입 · 순수 옵션 모듈) */
 const REQUIRED_FILES = [
   'next.config.ts',
   'open-next.config.ts',
+  'instrumentation-client.ts',
   'app/route.ts',
   'app/[lang]/layout.tsx',
   'app/[lang]/page.tsx',
   'src/content/notes.ts',
   'src/content/artifact-mode.ts',
+  'src/observability/sentry-client.ts',
 ];
 
 // ---------- 도우미 ----------
@@ -631,7 +636,7 @@ describe('원천 가드(D9 ① · C-4)', () => {
   );
 
   it(
-    'bd-2 실제 트리 — 스캔 집합 = apps/web 소스 확장자 전체 − {scripts/**, tests/**, node_modules, .next, .open-next} · 파일 수 ≥ 12 · next.config.ts · open-next.config.ts · app/route.ts · app/[lang]/layout.tsx · app/[lang]/page.tsx · src/content/notes.ts · src/content/artifact-mode.ts 포함 · 제외 자리의 파일 0 · 위반 0',
+    'bd-2 실제 트리 — 스캔 집합 = apps/web 소스 확장자 전체 − {scripts/**, tests/**, node_modules, .next, .open-next} · 파일 수 ≥ 12 · next.config.ts · open-next.config.ts · instrumentation-client.ts · app/route.ts · app/[lang]/layout.tsx · app/[lang]/page.tsx · src/content/notes.ts · src/content/artifact-mode.ts · src/observability/sentry-client.ts 포함 · 제외 자리의 파일 0 · 위반 0',
     () => {
       const { files, links } = scanTree();
       check(files.length >= 12, 'bd-2 스캔 파일 수 ≥ 12(공허 방지)');
@@ -724,5 +729,174 @@ describe('조건부 exports(D9 ② · C-3 ①)', () => {
       check(isDeepStrictEqual([...LANGS], ['ko', 'en', 'ja']), 'bd-4 같은 시험 프로세스의 @jt/content 값 import = default(LANGS 셋)');
     },
     30_000,
+  );
+});
+
+// ---------- Sentry import 간선(sn-2 · T100 설계 C-2 · D6) ----------
+
+/**
+ * 허용 간선 정확히 둘(`<파일> <지정자> <꼴>`) — 런타임 SDK는 instrumentation-client.ts(브라우저 진입)만, next.config.ts는 빌드 전용 /config만.
+ * 'use client' 컴포넌트도 서버에서 SSR되므로 그 밖 자리의 import는 SDK를 Worker 번들에 넣는다(FR-027 · web.md 서버 번들 금지 목록).
+ */
+const SENTRY_ALLOWED_EDGES = ['instrumentation-client.ts @sentry/nextjs value-import', 'next.config.ts @sentry/nextjs/config value-import'];
+
+/** Sentry 참조 — 두 스코프의 꾸러미 이름(하위 경로 포함) · 해석 경로의 node_modules/@sentry · node_modules/@sentry-internal 세그먼트 */
+function sentryReference(specifier: string, rel: string): boolean {
+  if (/^@sentry(?:-internal)?\//.test(specifier)) return true;
+  const local = resolveLocal(specifier, rel);
+  if (local === null) return false;
+  const segments = local.split(sep);
+  return segments.some((segment, k) => segment === 'node_modules' && (segments[k + 1] === '@sentry' || segments[k + 1] === '@sentry-internal'));
+}
+
+/** 원문의 Sentry import 간선(언급 0 · 형 import · typeof import 포함 — 꼴과 무관하게 센다) */
+function sentryEdges(source: string, rel: string): string[] {
+  const scan = scanSource(source, /\.(?:tsx|jsx)$/.test(rel));
+  return scan.literals.flatMap((literal) => {
+    if (!sentryReference(literal.value, rel)) return [];
+    const form = importForm(scan.masked, literal);
+    return form === 'mention' ? [] : [`${rel} ${literal.value} ${form}`];
+  });
+}
+
+const unallowedSentryEdges = (edges: readonly string[]): string[] => edges.filter((edge) => !SENTRY_ALLOWED_EDGES.includes(edge));
+
+/** 만들지 않는 파일(설계 D6 — instrumentation 훅 · sentry.*.config(서버 · edge · 클라이언트) · global-error) */
+const FORBIDDEN_SENTRY_FILES = [/(?:^|\/)instrumentation\.[^/]+$/, /(?:^|\/)sentry\.[^/]*config\.[^/]+$/, /(?:^|\/)global-error\.[^/]+$/];
+const isForbiddenSentryFile = (rel: string): boolean => FORBIDDEN_SENTRY_FILES.some((pattern) => pattern.test(rel));
+
+type SentryCase = { readonly name: string; readonly at: string; readonly text: string };
+
+/** 허용 밖 간선이 생겨야 하는 꼴(양성 짝) */
+const SENTRY_CAUGHT: readonly SentryCase[] = [
+  { name: 'next.config 자리의 루트 @sentry/nextjs import', at: 'next.config.ts', text: "import { withSentryConfig } from '@sentry/nextjs';" },
+  { name: "'use client' 파일의 import", at: 'src/design/components/Probe.tsx', text: ["'use client';", "import * as Sentry from '@sentry/nextjs';"].join(LF) },
+  { name: '다른 파일의 /config import', at: 'app/[lang]/page.tsx', text: "import { withSentryConfig } from '@sentry/nextjs/config';" },
+  { name: '순수 옵션 모듈의 형 import(SDK import 0)', at: 'src/observability/sentry-client.ts', text: "import type { BrowserOptions } from '@sentry/nextjs';" },
+  { name: 'instrumentation-client.ts의 /config import', at: 'instrumentation-client.ts', text: "import { withSentryConfig } from '@sentry/nextjs/config';" },
+  { name: '동적 import(다른 스코프 꾸러미)', at: 'src/lib/probe.ts', text: "const s = await import('@sentry/browser');" },
+  { name: 'require(@sentry-internal)', at: 'src/lib/probe.ts', text: "const s = require('@sentry-internal/replay');" },
+  { name: '상대 경로로 node_modules/@sentry 진입', at: 'src/lib/probe.ts', text: "import x from '../../node_modules/@sentry/core/build/esm/index.js';" },
+];
+
+/** 허용 간선 · 언급 · 이름 접두 충돌은 걸리지 않는다(음성 짝) */
+const SENTRY_QUIET: readonly SentryCase[] = [
+  { name: '허용 간선 — instrumentation-client.ts', at: 'instrumentation-client.ts', text: "import * as Sentry from '@sentry/nextjs';" },
+  { name: '허용 간선 — next.config.ts', at: 'next.config.ts', text: "import { withSentryConfig } from '@sentry/nextjs/config';" },
+  { name: '주석 · 문자열 안 언급', at: 'src/lib/probe.ts', text: ["// import '@sentry/nextjs';", "const name = '@sentry/nextjs';"].join(LF) },
+  { name: '이름 접두 충돌', at: 'src/lib/probe.ts', text: "import x from '@sentryx/nextjs';" },
+];
+
+// ---------- 루트 instrumentation-client 모듈 import 0(sn-2b · 리뷰 r3) ----------
+
+/** 루트 instrumentation-client 모듈(확장자 없는 절대 경로) · 소스 확장자 · 별칭 꼴(마지막 세그먼트가 instrumentation-client) */
+const INSTRUMENTATION_CLIENT = join(WEB, 'instrumentation-client');
+const SOURCE_SUFFIX = /\.(?:ts|tsx|mts|cts|js|jsx|mjs|cjs)$/;
+const INSTRUMENTATION_CLIENT_ALIAS = /(?:^|\/)instrumentation-client(?:\.(?:ts|tsx|mts|cts|js|jsx|mjs|cjs))?$/;
+
+/**
+ * 지정자의 리소스 질의 · 조각 꼬리('?…' · '#…')를 뗀다(리뷰 r4 C4 — 번들러는 꼬리를 뗀 경로로 같은 모듈을 푼다: '../../instrumentation-client?v=1' ·
+ * '../../instrumentation-client.ts#frag'). 처음 글자의 '#'는 꼬리가 아니라 하위 경로 import 이름(#entry)이라 그대로 둔다.
+ */
+function withoutResourceTail(specifier: string): string {
+  const cut = specifier.search(/[?#]/);
+  return cut > 0 ? specifier.slice(0, cut) : specifier;
+}
+
+/**
+ * 루트 instrumentation-client 모듈을 가리키는 지정자인가 — 브라우저 진입 파일을 다른 소스가 import하면 그 안의 SDK import가 서버 렌더 코드로
+ * 끌려간다(sn-2의 간선 수는 @sentry/* 지정자만 세므로 이 우회를 보지 못한다). 질의 · 조각 꼬리를 먼저 떼고(withoutResourceTail) 판정한다.
+ * 상대 · 절대 · file: 지정자는 해석 경로(확장자 뗌)가 루트 모듈과 같은지 본다(다른 위치의 같은 이름은 아니다). 꾸러미 이름 꼴은 별칭(tsconfig
+ * paths · '@/' · '~/' · baseUrl)으로 보고 마지막 세그먼트가 instrumentation-client면 잡는다 — 지금 tsconfig에는 paths · baseUrl이 없다.
+ * 이름을 바꾸는 별칭(#entry 같은 하위 경로 import)은 이름으로 못 잡는다. 리터럴이 아닌 동적 import(import(변수) · 식으로 만든 지정자)는 정적으로
+ * 판정할 수 없다 — 그 꼴의 마지막 방어선은 서버 번들 가드(apps/web/scripts/server-bundle-guard.mjs — 과제 T093: 서버 번들의 Sentry SDK 코드 0)다.
+ */
+function instrumentationClientReference(rawSpecifier: string, rel: string): boolean {
+  const specifier = withoutResourceTail(rawSpecifier);
+  const local = resolveLocal(specifier, rel);
+  if (local === null) return INSTRUMENTATION_CLIENT_ALIAS.test(specifier);
+  const stem = local.replace(SOURCE_SUFFIX, '');
+  return process.platform === 'win32' ? stem.toLowerCase() === INSTRUMENTATION_CLIENT.toLowerCase() : stem === INSTRUMENTATION_CLIENT;
+}
+
+/** 원문의 루트 instrumentation-client import 간선(언급 0 · 형 import · 동적 · require · 재내보내기 포함 — 꼴과 무관하게 센다) */
+function instrumentationClientEdges(source: string, rel: string): string[] {
+  const scan = scanSource(source, /\.(?:tsx|jsx)$/.test(rel));
+  return scan.literals.flatMap((literal) => {
+    if (!instrumentationClientReference(literal.value, rel)) return [];
+    const form = importForm(scan.masked, literal);
+    return form === 'mention' ? [] : [`${rel} ${literal.value} ${form}`];
+  });
+}
+
+/** 루트 instrumentation-client를 import하는 꼴(양성 짝 — 상대 · 확장자 · 동적 · 별칭 · 재내보내기 · 형 import) */
+const INSTRUMENTATION_CLIENT_CAUGHT: readonly SentryCase[] = [
+  { name: '상대 경로 값 import(src/lib)', at: 'src/lib/probe.ts', text: "import { onRouterTransitionStart } from '../../instrumentation-client';" },
+  { name: '확장자 붙은 부수 효과 import(app/[lang])', at: 'app/[lang]/page.tsx', text: "import '../../instrumentation-client.ts';" },
+  { name: "'use client' 컴포넌트의 동적 import", at: 'src/design/components/Probe.tsx', text: ["'use client';", "const m = await import('../../../instrumentation-client');"].join(LF) },
+  { name: '별칭 경로(@/)', at: 'app/[lang]/layout.tsx', text: "import { onRouterTransitionStart } from '@/instrumentation-client';" },
+  { name: '루트 파일의 재내보내기', at: 'probe.ts', text: "export * from './instrumentation-client';" },
+  { name: 'require', at: 'src/lib/probe.ts', text: "const m = require('../../instrumentation-client.js');" },
+  { name: '형 import', at: 'src/lib/probe.ts', text: "import type * as Entry from '../../instrumentation-client';" },
+  // 리뷰 r4 C4: 리소스 질의 · 조각 꼬리가 붙은 지정자(번들러가 꼬리를 떼고 같은 모듈로 푼다)
+  { name: '리소스 질의 꼬리(?v=1)', at: 'src/lib/probe.ts', text: "import { onRouterTransitionStart } from '../../instrumentation-client?v=1';" },
+  { name: '확장자 + 조각 꼬리(.ts#frag)', at: 'src/lib/probe.ts', text: "import '../../instrumentation-client.ts#frag';" },
+  { name: '별칭 경로 + 질의 꼬리(@/…?raw)', at: 'app/[lang]/layout.tsx', text: "import entry from '@/instrumentation-client?raw';" },
+];
+
+/** 걸리지 않아야 하는 꼴(음성 짝 — 언급 · 이름 접두 충돌 · 다른 위치의 같은 이름 · 진입 파일이 순수 모듈을 import) */
+const INSTRUMENTATION_CLIENT_QUIET: readonly SentryCase[] = [
+  { name: '주석 · 문자열 안 언급', at: 'src/lib/probe.ts', text: ["// import '../../instrumentation-client';", "const name = '../../instrumentation-client';"].join(LF) },
+  { name: '이름 접두 충돌(-helper · s)', at: 'src/lib/probe.ts', text: ["import a from '../../instrumentation-client-helper';", "import b from '../../instrumentation-clients';"].join(LF) },
+  { name: '다른 위치의 같은 이름(src/lib/instrumentation-client)', at: 'src/lib/probe.ts', text: "import x from './instrumentation-client';" },
+  {
+    name: '꼬리가 붙은 접두 충돌 · 다른 위치(C4 음성 짝)',
+    at: 'src/lib/probe.ts',
+    text: ["import a from '../../instrumentation-client-helper?v=1';", "import b from './instrumentation-client#frag';", "import c from '@/instrumentation-clients?raw';"].join(LF),
+  },
+  { name: '진입 파일이 순수 옵션 모듈을 import', at: 'instrumentation-client.ts', text: "import { buildSentryClientOptions } from './src/observability/sentry-client';" },
+];
+
+describe('Sentry import 간선(sn-2 · T100 C-2)', () => {
+  it(
+    'sn-2b 실제 트리 — 루트 instrumentation-client 모듈을 상대 · 별칭 경로로 import하는 소스 0(진입 파일의 SDK가 서버 렌더 코드로 끌려가는 우회) / 양성 짝: 상대 · 확장자 · 동적 · 별칭 · 재내보내기 · require · 형 import · 질의 · 조각 꼬리(?v=1 · #frag)는 걸리고, 언급 · 접두 충돌 · 다른 위치의 같은 이름(꼬리가 붙어도)은 0',
+    () => {
+      const { files } = scanTree();
+      check(files.includes('instrumentation-client.ts'), 'sn-2b 공허 방지: 스캔 집합에 instrumentation-client.ts');
+      const edges = files.flatMap((rel) => instrumentationClientEdges(readWebFile(rel), rel));
+      check(edges.length === 0, `sn-2b 실제 트리 루트 instrumentation-client import 0 — ${edges.join(' · ')}`);
+      const missed = INSTRUMENTATION_CLIENT_CAUGHT.filter(({ text, at }) => instrumentationClientEdges(text, at).length === 0);
+      check(missed.length === 0, `sn-2b 양성 짝 — 걸리지 않은 사례: ${missed.map(({ name }) => name).join(' · ')}`);
+      const noisy = INSTRUMENTATION_CLIENT_QUIET.filter(({ text, at }) => instrumentationClientEdges(text, at).length > 0);
+      check(noisy.length === 0, `sn-2b 음성 짝 — 걸린 사례: ${noisy.map(({ name }) => name).join(' · ')}`);
+    },
+  );
+
+  it(
+    "sn-2 실제 트리 — @sentry/* · @sentry-internal/* import 간선 정확히 둘(instrumentation-client.ts → @sentry/nextjs · next.config.ts → @sentry/nextjs/config) · 그 밖 0 · instrumentation.* · sentry.*.config.* · global-error.* 파일 0 · .env.sentry-build-plugin 0 / 양성 짝: next.config 자리의 루트 import · 'use client' 파일의 import · 다른 파일의 /config import 등은 걸리고 허용 간선 · 언급은 0",
+    () => {
+      const { files } = scanTree();
+      check(files.includes('instrumentation-client.ts') && files.includes('next.config.ts'), 'sn-2 스캔 집합에 instrumentation-client.ts · next.config.ts(공허 방지)');
+      const edges = files.flatMap((rel) => sentryEdges(readWebFile(rel), rel)).sort();
+      check(
+        isDeepStrictEqual(edges, [...SENTRY_ALLOWED_EDGES].sort()),
+        `sn-2 실제 트리 Sentry 간선 = 허용 둘 정확(수 ${edges.length}) — 허용 밖: ${unallowedSentryEdges(edges).join(' · ')}`,
+      );
+      const forbiddenFiles = files.filter(isForbiddenSentryFile);
+      check(forbiddenFiles.length === 0, `sn-2 만들지 않는 파일 0 — ${forbiddenFiles.join(' · ')}`);
+      for (const [label, dir] of [
+        ['apps/web', WEB],
+        ['저장소 루트', REPO],
+      ] as const) {
+        check(!existsSync(join(dir, '.env.sentry-build-plugin')), `sn-2 ${label}에 .env.sentry-build-plugin 0(번들러 플러그인이 process.env에 싣는다 — web.md .env 금지)`);
+      }
+      const missed = SENTRY_CAUGHT.filter(({ text, at }) => unallowedSentryEdges(sentryEdges(text, at)).length === 0);
+      check(missed.length === 0, `sn-2 양성 짝 — 걸리지 않은 사례: ${missed.map(({ name }) => name).join(' · ')}`);
+      const noisy = SENTRY_QUIET.filter(({ text, at }) => unallowedSentryEdges(sentryEdges(text, at)).length > 0);
+      check(noisy.length === 0, `sn-2 음성 짝 — 걸린 사례: ${noisy.map(({ name }) => name).join(' · ')}`);
+      const named = ['instrumentation.ts', 'src/instrumentation.js', 'sentry.server.config.ts', 'sentry.edge.config.mjs', 'sentry.client.config.ts', 'app/global-error.tsx', 'app/[lang]/global-error.js'];
+      check(named.every(isForbiddenSentryFile), 'sn-2 양성 짝 — 만들지 않는 파일 이름은 모두 걸린다');
+      check(!['instrumentation-client.ts', 'src/observability/sentry-client.ts', 'app/[lang]/error.tsx'].some(isForbiddenSentryFile), 'sn-2 음성 짝 — 허용 파일 이름은 걸리지 않는다');
+    },
   );
 });

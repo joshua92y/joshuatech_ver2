@@ -7,6 +7,10 @@
 // 빨강(구현 전): 설정 파일 부재 → 존재 단언 실패(동적 import는 존재 단언 뒤에만 돈다) · scripts 없음 → 단언 실패.
 //   pk-3은 ⓪(의존 커밋) 산출을 고정하는 회귀 사례라 처음부터 초록이다 — 올바른 이유의 빨강은 ⑦ 변이 wm-51에서 본다(설계 §1-2).
 // 시험은 Next · OpenNext · wrangler CLI를 띄우지 않는다 — 설정 파일은 동적 import · 원문 판독만 한다(D14 공통).
+// T100 보정 2026-12-17(설계 t100-design.md D7 · §5 「T091 시험의 처리」 — 지우지 않고 새 불변식으로): next.config.ts의 기본 내보내기는 Next가 부르는
+//   함수(withSentryConfig 래핑 + 되돌리기)가 됐다. nc-1–nc-4는 이름 내보내기 createBaseConfig()(래핑 전 기본 설정 팩터리 — 호출마다 새 객체)를 읽고,
+//   래핑 결과는 sn-5(sentry-config.test.ts)가 본다. nc-1 키 4 → 5(productionBrowserSourceMaps) · pk-3 금지 규칙 → @sentry/nextjs 하나만 허용.
+//   Next 16.4.6 설정 적재기는 interopDefault(mod.default || mod)로 기본 내보내기만 쓴다 — 이름 내보내기는 무시된다(dist/server/config.js).
 // 시험 단언은 값을 출력하지 않는다 — 실패 메시지는 사례 id · 파일 · 키 · 규칙만이다(값 비교는 check(isDeepStrictEqual …)).
 
 import { existsSync, readFileSync } from 'node:fs';
@@ -84,8 +88,11 @@ const SCRIPTS: Record<string, string> = {
   test: 'vitest run',
 };
 
-/** pk-3 dependencies 키(T092 ⓪ — jose 6.2.18 정확 판을 더했다) */
-const DEPENDENCIES = ['jose', 'next', 'react', 'react-dom'];
+/** pk-3 dependencies 키(T092 ⓪ — jose 6.2.18 정확 판을 더했다 · T100 — @sentry/nextjs 11.23.0 정확 판을 더했다(설계 C-1 · sn-1)) */
+const DEPENDENCIES = ['@sentry/nextjs', 'jose', 'next', 'react', 'react-dom'];
+
+/** pk-3 @sentry/* 가운데 허용하는 단 하나(T100 — dependencies 칸에서만 · 판은 sn-1이 정확값으로 본다) */
+const ALLOWED_SENTRY = '@sentry/nextjs';
 
 /** pk-3 devDependencies 키(⓪ 의존 묶음 — vitest만 ^5.0.5 · @jt/content만 workspace:* · 나머지 정확 판) */
 const DEV_DEPENDENCIES = [
@@ -183,8 +190,16 @@ async function importDefault(
   return record(mod.default, `${id} apps/web/${rel} 기본 내보내기 = 객체`);
 }
 
-const loadNextConfig = (id: string): Promise<Record<string, unknown>> =>
-  importDefault('next.config.ts', id, () => import('../next.config.ts'));
+/**
+ * next.config.ts 기본 설정 — 존재 단언 뒤에만 동적 import한다. 이름 내보내기 createBaseConfig = 함수 · 그 결과 = 객체(래핑 전 · T100).
+ * 기본 내보내기(래핑 결과를 내는 함수)는 nc-1이 형만 보고, 값은 sn-5가 본다.
+ */
+async function loadNextConfig(id: string): Promise<Record<string, unknown>> {
+  check(existsSync(join(WEB, 'next.config.ts')), `${id} apps/web/next.config.ts 존재`);
+  const mod = (await import('../next.config.ts')) as Record<string, unknown>;
+  check(typeof mod.createBaseConfig === 'function', `${id} next.config.ts 이름 내보내기 createBaseConfig = 함수(T100 — 기본 설정 팩터리)`);
+  return record((mod.createBaseConfig as () => unknown)(), `${id} createBaseConfig() = 객체`);
+}
 
 const loadOpenNextConfig = (id: string): Promise<Record<string, unknown>> =>
   importDefault('open-next.config.ts', id, () => import('../open-next.config.ts'));
@@ -219,13 +234,18 @@ function isIssuer(value: unknown): boolean {
   return url.protocol === 'https:' && value.startsWith(`${url.origin}/`) && value.endsWith('/') && !/[?#]/.test(value);
 }
 
-/** pk-3 금지 이름(ulid · tailwindcss · @tailwindcss/* · eslint* · next-intl · @sentry/* · better-auth — jose는 T092 ⓪부터 dependencies) */
-function isForbiddenDependency(name: string): boolean {
+/**
+ * pk-3 금지 이름(ulid · tailwindcss · @tailwindcss/* · eslint* · next-intl · better-auth · @sentry/* · @sentry-internal/* — jose는 T092 ⓪부터
+ * dependencies). T100 보정: @sentry/*는 dependencies 칸의 @sentry/nextjs 하나만 허용한다(브라우저 전용 SDK · 서버 SDK 0 — web.md · 설계 C-2).
+ */
+function isForbiddenDependency(name: string, field: string): boolean {
+  if (name === ALLOWED_SENTRY && field === 'dependencies') return false;
   return (
     ['ulid', 'tailwindcss', 'next-intl', 'better-auth'].includes(name) ||
     name.startsWith('@tailwindcss/') ||
     name.startsWith('eslint') ||
-    name.startsWith('@sentry/')
+    name.startsWith('@sentry/') ||
+    name.startsWith('@sentry-internal/')
   );
 }
 
@@ -326,12 +346,13 @@ describe('wrangler.jsonc(D6 · C-8)', () => {
 
 // ---------- next.config.ts(D4) ----------
 
-describe('next.config.ts(D4 · C-9 · C-16)', () => {
-  it('nc-1 images · 키 집합 — 기본 내보내기 키 넷 정확 · images 정확(unoptimized 0)', async () => {
+describe('next.config.ts(D4 · C-9 · C-16 · T100 D7)', () => {
+  it('nc-1 images · 키 집합(T100 보정) — 기본 설정 키 다섯 정확 · images 정확(unoptimized 0) · productionBrowserSourceMaps === true · 호출마다 새 객체 · 기본 내보내기 = 함수', async () => {
     const config = await loadNextConfig('nc-1');
-    expect(keysOf(config), 'nc-1 next.config 기본 내보내기 키 집합').toEqual([
+    expect(keysOf(config), 'nc-1 next.config 기본 설정 키 집합').toEqual([
       'images',
       'poweredByHeader',
+      'productionBrowserSourceMaps',
       'serverExternalPackages',
       'typescript',
     ]);
@@ -339,6 +360,12 @@ describe('next.config.ts(D4 · C-9 · C-16)', () => {
       isDeepStrictEqual(config.images, { loader: 'custom', loaderFile: './src/lib/image-loader.ts' }),
       'nc-1 images 정확히 { loader: custom, loaderFile: ./src/lib/image-loader.ts }(unoptimized 0)',
     );
+    // T100 D7: 래퍼는 업로드 자격이 있고 사용자 값이 없을 때만 켠다 — 미리 고정해 토큰 유무가 래핑 결과를 바꾸지 않게 한다.
+    check(config.productionBrowserSourceMaps === true, 'nc-1 productionBrowserSourceMaps === true(T100 D7)');
+    const mod = (await import('../next.config.ts')) as Record<string, unknown>;
+    check(typeof mod.default === 'function', 'nc-1 기본 내보내기 = 함수(Next가 부른다 — 래핑 결과는 sn-5)');
+    const factory = mod.createBaseConfig as () => unknown;
+    check(factory() !== factory(), 'nc-1 createBaseConfig는 호출마다 새 객체(래퍼가 입력을 직접 바꾼다 — T100 D7)');
   });
 
   it("nc-2 jose 주석 — serverExternalPackages 정확히 ['jose'] · 키 줄 바로 위 연속 주석 블록의 근거 문구", async () => {
@@ -356,14 +383,14 @@ describe('next.config.ts(D4 · C-9 · C-16)', () => {
     }
   });
 
-  it('nc-3 기본 유지 — cacheComponents · experimental · trailingSlash · output · basePath · i18n · eslint 키 0', async () => {
+  it('nc-3 기본 유지(기본 설정 기준 — 래핑 결과는 sn-5) — cacheComponents · experimental · trailingSlash · output · basePath · i18n · eslint 키 0', async () => {
     const config = await loadNextConfig('nc-3');
     for (const key of ['cacheComponents', 'experimental', 'trailingSlash', 'output', 'basePath', 'i18n', 'eslint']) {
       check(!Object.hasOwn(config, key), `nc-3 ${key} 키 0`);
     }
   });
 
-  it("nc-4 typescript · 헤더 — typescript 정확히 { tsconfigPath: './tsconfig.build.json' } · poweredByHeader === false", async () => {
+  it("nc-4 typescript · 헤더(기본 설정 기준) — typescript 정확히 { tsconfigPath: './tsconfig.build.json' } · poweredByHeader === false", async () => {
     const config = await loadNextConfig('nc-4');
     check(
       isDeepStrictEqual(config.typescript, { tsconfigPath: './tsconfig.build.json' }),
@@ -458,7 +485,7 @@ describe('package.json(D7 scripts · ⓪ 의존)', () => {
     }
   });
 
-  it('pk-3 의존(⓪ 산출 회귀 고정) — dependencies · devDependencies 키 · 판 꼴 · 금지 이름 0 · engines 없음', () => {
+  it('pk-3 의존(⓪ 산출 회귀 고정 · T100 보정) — dependencies · devDependencies 키 · 판 꼴 · 금지 이름 0(@sentry/*는 dependencies의 @sentry/nextjs 하나만) · engines 없음', () => {
     const pkg = readJsonObject('package.json', 'pk-3');
     const dependencies = record(pkg.dependencies, 'pk-3 dependencies = 객체');
     expect(keysOf(dependencies), 'pk-3 dependencies 키 집합').toEqual(sorted(DEPENDENCIES));
@@ -475,7 +502,7 @@ describe('package.json(D7 scripts · ⓪ 의존)', () => {
     for (const field of ['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies']) {
       if (!Object.hasOwn(pkg, field)) continue;
       for (const name of Object.keys(record(pkg[field], `pk-3 ${field} = 객체`))) {
-        check(!isForbiddenDependency(name), `pk-3 ${field} 금지 이름 0(${name})`);
+        check(!isForbiddenDependency(name, field), `pk-3 ${field} 금지 이름 0(${name})`);
       }
     }
     check(!Object.hasOwn(pkg, 'engines'), 'pk-3 engines 없음(루트가 정한다)');

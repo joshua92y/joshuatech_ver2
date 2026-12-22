@@ -13,6 +13,10 @@
 // 사례 이름 규칙(설계 D9 · 판정 R-11): 「<id> + 공백」으로 시작 · it.each 행은 「<id> [<행 이름>] …」(라우트 이름) · id 뒤에 다른 사례 id를
 //   적지 않는다. describe 이름에는 사례 id 꼴을 쓰지 않는다.
 // 시험 단언은 값을 출력하지 않는다 — 실패 메시지는 사례 · 파일 · 규칙 · 토큰 이름뿐이다.
+// T100 보정 2026-12-17(설계 t100-design.md D6 · C-2 — 지우지 않고 새 불변식으로): 루트의 instrumentation-client.ts(브라우저 Sentry 진입 —
+//   Next가 브라우저에서만 돌리는 클라이언트 진입이라 서버 진입점이 아니다)가 생겼다. rf-1 ④는 「middleware · proxy · instrumentation(서버 훅) 0 ·
+//   instrumentation-client = 루트의 instrumentation-client.ts 정확히 하나」로 바꾼다 — 판독식 SPECIAL_NAME과 rf-6 양성 짝은 그대로다(src/ 바로 아래의
+//   두 번째 instrumentation-client · instrumentation.*은 여전히 잡힌다). 그 파일의 import 간선은 boundary.test.ts sn-2가 본다.
 
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -68,6 +72,8 @@ const ROUTE_BANNED = ["runtime", "revalidate", "next/headers", "next/server", "c
 const ROUTE_NAME = /^route\.(?:ts|tsx|js|jsx|mjs|cjs|mts|cts)$/;
 /** Next가 루트 · src/ 바로 아래에서 읽는 진입점 이름(Next 16의 미들웨어 파일 이름 proxy 포함) */
 const SPECIAL_NAME = /^(?:(?:middleware|proxy)\.|instrumentation)/;
+/** 그 자리에서 허용하는 진입점 하나 — 브라우저 Sentry 진입(T100 · 서버 진입점 아님) */
+const CLIENT_INSTRUMENTATION_FILE = "instrumentation-client.ts";
 /** Next 메타데이터 라우트 이름의 코드 파일(NX is-metadata-route getCompiledRegexes — 숫자 접미 0–1자) */
 const METADATA_NAME = /^(?:sitemap|robots|manifest|(?:icon|apple-icon|opengraph-image|twitter-image)\d?)\.(?:ts|tsx|js|jsx|mjs|cjs|mts|cts)$/;
 /** 훑기에서 빼는 디렉터리(어느 깊이든) */
@@ -180,13 +186,13 @@ function inventory(root: string): Inventory {
 // ── 사례 ───────────────────────────────────────────────────────────────────────────────────────────────────
 
 describe("BFF 라우트 파일 · 서버 진입점(설계 D5 · C-6 · D2 · 계약 :47)", () => {
-  it("rf-1 서버 진입점 인벤토리 — apps/web 전체(node_modules · .next · .open-next 제외): route.<확장자 여덟> = 정확히 여덟(app/route.ts + D5 일곱) · app/api/ 아래 파일 = 그 일곱 · pages/ 0(루트 · src/) · middleware.* · proxy.* · instrumentation* 0(루트 · src/ 바로 아래) · app/ · src/app/ 아래 메타데이터 라우트 코드 파일 0", () => {
+  it("rf-1 서버 진입점 인벤토리 — apps/web 전체(node_modules · .next · .open-next 제외): route.<확장자 여덟> = 정확히 여덟(app/route.ts + D5 일곱) · app/api/ 아래 파일 = 그 일곱 · pages/ 0(루트 · src/) · 루트 · src/ 바로 아래 middleware.* · proxy.* · instrumentation.* 0 · instrumentation-client = 루트의 instrumentation-client.ts 하나(T100 보정) · app/ · src/app/ 아래 메타데이터 라우트 코드 파일 0", () => {
     const found = inventory(WEB);
     const bff = ROUTE_FILES.map(([, file]) => file).sort();
     expect(found.routeFiles, "rf-1 ① route.* 파일 = app/route.ts + BFF 일곱").toEqual([ROOT_ROUTE_FILE, ...bff].sort());
     expect(found.apiFiles, "rf-1 ② app/api/ 아래 파일 = BFF 일곱(그 밖 0)").toEqual(bff);
     expect(found.pagesDirs, "rf-1 ③ pages/ 0").toEqual([]);
-    expect(found.specialFiles, "rf-1 ④ middleware · proxy · instrumentation 0").toEqual([]);
+    expect(found.specialFiles, "rf-1 ④ middleware · proxy · instrumentation 0 · instrumentation-client = 루트 하나(T100 보정 — 브라우저 진입)").toEqual([CLIENT_INSTRUMENTATION_FILE]);
     expect(found.metadataFiles, "rf-1 ④ 메타데이터 라우트 코드 파일 0").toEqual([]);
   });
 
