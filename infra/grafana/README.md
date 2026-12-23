@@ -20,6 +20,8 @@ Grafana Cloud 스택(`https://joshuatech.grafana.net/`)의 대시보드 3 · 알
 ## 알림 규칙
 
 - 이름 · 식 · 임계 · 지속시간의 **정본은 plan §Observability & Rollback 알림 표 한 곳**이다. 이 디렉터리에는 표를 옮겨 적지 않는다 — `alert-rules.json`이 표를 PromQL로 옮긴 유일한 사본이고, `tests/scripts/grafana-config.tests.ps1`이 규칙마다 표의 행(조건 칸 원문 · 백틱 조각 · 지속시간)에 고정한다. 표에 지속시간이 없는 행은 `for = 0s`다.
+  - 승인 문면 편차 (T096 회차 2 보정 2026-12-23 — DJ-T096-1 · prom-9): plan 표의 `CnpgBackupStale` 칸과 `MetricsAbsent` 입력 4/6은 in-core 지표 `cnpg_collector_last_available_backup_timestamp`를 적었지만, `pg-main` 백업은 barman-cloud 플러그인이 만들어 그 값은 0에 머문다(라이브 회차 2 `prom-11` — 플러그인 지표는 신선했다). 그래서 두 식은 플러그인 지표 `barman_cloud_cloudnative_pg_io_last_available_backup_timestamp`를 쓴다 — 임계 `> 26*3600` · `for 0s`는 그대로이고, 두 지표 모두 gitops 스크레이프 keep 목록에 있으며(job `platform/postgresql` · CNPG 인스턴스 pod에서 수집) 요약의 `namespace` · `pod`는 그 대상 라벨이다. plan(불변)은 고치지 않는다(spec FR-040 · tasks T099 · T096 문면도 같은 옛 이름을 적는다 — 정본 plan 표를 따르는 사본이라 같은 편차다) — 시험은 plan 칸을 원문으로 고정한 채 백틱 조각을 식과 대조할 때만 이 치환을 거친다(`dev-cnpg-1`).
+  - 요약 라벨(같은 보정): `PlatformBackupStale` 요약은 `{{ $labels.exported_component }}`를 쓴다. `platform-backup.sh`는 `component="k3s"` · `component="vault"`를 쓰지만, Alloy가 대상 라벨 `component`(pod 라벨 `app.kubernetes.io/component` = `metrics`)를 붙이고 `honor_labels`가 기본값 false라 수집 뒤 지표 자신의 라벨 이름은 `exported_component`다. 식은 그대로다(`summary-1`).
 - 평가: 질의 A = 조건이 들어 있는 PromQL(instant) → 식 B = `is_number($A) || is_nan($A) || is_inf($A)`(조건). A에 시리즈가 있으면 발화하고(값이 0이어도), A가 비면 정상(`no_data_state = OK`)이다. 지표가 끊겨 비는 경우는 `MetricsAbsent`(absent() 6개 — `label_replace`로 지표마다 따로 발화 · 각 30m)가 잡는다.
 - `runbook_url` = `var.runbook_base_url`(기본값 `https://github.com/joshua92y/joshuatech_ver2/blob/main/`) + `docs/runbooks/incident-response.md#<slug>`(slug = 규칙 이름의 kebab-case — 약어 경계 포함, 예: `NodeMemoryHigh` → `node-memory-high`. 변환기는 `tests/scripts/runbooks.tests.ps1`과 같은 정의다). 앵커는 T114가 `incident-response.md`에 만든다.
   - 절대 URL은 승인 문면(저장소 상대 경로)과의 편차이고, 사용자가 2026-12-11에 유지를 결정했다(build-notes 기록 — 알림 메일 · Discord · Grafana UI에서 링크가 열려야 한다). 그래서 링크는 main에 그 문서가 있어야 산다 — 아래 「운영자 절차」 선행 조건.
@@ -143,7 +145,7 @@ T099 보정 2026-12-16. 운영자 절차의 첫 apply(블록 3) 뒤 확인 plan(
 
 ## 라이브 실측(T096 인계)
 
-`NodeMemoryHigh`는 노드 A · B를 `* on(instance) group_left(nodename) node_uname_info{nodename=…}` 조인으로 가른다. 이 조인은 plan 표에 없는 새 의존이다. 규칙은 `no_data_state = OK`이고 `node_uname_info`는 `MetricsAbsent`의 6개 대상이 아니다. 그래서 조인이 비면 RAM 경보가 아무 알림 없이 영구히 정상으로 남는다(fail-open). 조인이 비는 경우는 `node_uname_info`가 T098 허용 목록에서 빠질 때, `uname -n`이 OCI hostname_label과 다를 때(FQDN 등), `instance` 라벨이 어긋날 때다.
+`NodeMemoryHigh`는 노드 A · B를 `* on(instance) group_left(nodename) node_uname_info{nodename=…}` 조인으로 가른다. 이 조인은 plan 표에 없는 새 의존이다. 규칙은 `no_data_state = OK`이고 `node_uname_info`는 `MetricsAbsent`의 6개 대상이 아니다. 그래서 조인이 비면 RAM 경보가 아무 알림 없이 영구히 정상으로 남는다(fail-open). 조인이 비는 경우는 `node_uname_info`가 T098 허용 목록에서 빠질 때, `uname -n`이 OCI hostname_label과 다를 때(FQDN 등), `instance` 라벨이 어긋날 때, 노드 호스트 방화벽(`infra/bootstrap/host-prep.sh`의 `rules.v4`)이 노드 IP:9100을 막을 때다(T096 회차 2 실측 2026-12-23 — 노드 B의 INPUT에 9100 허용이 없어 노드 B 시리즈가 비었다 · VD-T098-d).
 
 첫 apply 뒤 T096에서 Grafana Explore(데이터 소스 `grafanacloud-joshuatech-prom` · instant 질의)로 아래를 단언하고 결과를 증거로 남긴다.
 
@@ -152,16 +154,16 @@ T099 보정 2026-12-16. 운영자 절차의 첫 apply(블록 3) 뒤 확인 plan(
 3. `(node_memory_MemTotal_bytes - node_memory_MemAvailable_bytes) * on(instance) group_left(nodename) node_uname_info{nodename="joshtech-cache"}` → 정확히 1 시리즈
 4. 대시보드 `jt-node-ram-budget`의 stat 패널 2개(노드 A · 노드 B — 식은 2 · 3과 같다)가 값을 보인다. 1–3과 같은 증거에 함께 기록한다.
 
-하나라도 어긋나면 규칙 · 대시보드를 고치기 전까지 `NodeMemoryHigh`는 감시 공백이다. 노드 재이미징 · 호스트 이름 변경 · T098 허용 목록 변경 뒤에도 다시 돈다. 시험 `readme-live-1`이 2 · 3의 질의를 규칙 식(임계를 뺀 조인)과 대시보드 stat 패널 식에 고정한다.
+하나라도 어긋나면 규칙 · 대시보드를 고치기 전까지 `NodeMemoryHigh`는 감시 공백이다. 노드 재이미징 · 호스트 이름 변경 · T098 허용 목록 변경 · `host-prep.sh` 재실행(호스트 방화벽 변경) 뒤에도 다시 돈다. 시험 `readme-live-1`이 2 · 3의 질의를 규칙 식(임계를 뺀 조인)과 대시보드 stat 패널 식에 고정한다.
 
 ## 전제(T098 수집 범위)
 
 규칙과 대시보드는 아래 지표가 Grafana Cloud에 도착한다고 전제한다. 이 가운데 `MetricsAbsent`가 지키는 것은 6개뿐이므로, 나머지는 T098의 허용 목록(allowlist) · 스크레이프 선언과 T096 검사로 확인한다.
 
-- node-exporter: `node_memory_MemTotal_bytes` · `node_memory_MemAvailable_bytes` · `node_uname_info` · `node_filesystem_avail_bytes` · `node_filesystem_size_bytes` · textfile `platform_backup_last_success_timestamp`
+- node-exporter: `node_memory_MemTotal_bytes` · `node_memory_MemAvailable_bytes` · `node_uname_info` · `node_filesystem_avail_bytes` · `node_filesystem_size_bytes` · textfile `platform_backup_last_success_timestamp`(수집 뒤 구성 요소 라벨 = `exported_component` — 위 「알림 규칙」 요약 라벨 · T096 회차 2 보정 2026-12-23 — DJ-T096-1 · prom-9)
 - kubelet · cAdvisor: `kubelet_volume_stats_used_bytes` · `kubelet_volume_stats_capacity_bytes` · `container_memory_working_set_bytes`
 - kube-state-metrics: `kube_resourcequota` · `kube_job_status_failed` · `kube_node_status_allocatable` · `kube_pod_container_resource_requests` · `kube_pod_container_status_restarts_total` · `kube_pod_status_ready` · `kube_pod_container_status_last_terminated_reason`
-- 애플리케이션 · 플랫폼: `argocd_app_info` · `vault_core_unsealed` · `cnpg_collector_last_available_backup_timestamp` · `certmanager_certificate_expiration_timestamp_seconds` · `externalsecret_status_condition` · `outbox_pending` · `outbox_oldest_pending_seconds` · `outbox_dead_total` · `kafka_server_replicamanager_underreplicatedpartitions` · `traefik_service_request_duration_seconds_count`
+- 애플리케이션 · 플랫폼: `argocd_app_info` · `vault_core_unsealed` · `barman_cloud_cloudnative_pg_io_last_available_backup_timestamp`(barman-cloud 플러그인 — 위 「알림 규칙」 편차 · in-core `cnpg_collector_last_available_backup_timestamp`는 플러그인 백업에서 0이라 알림 · 부재 감시에 쓰지 않는다 · T096은 두 값을 함께 기록한다) · `certmanager_certificate_expiration_timestamp_seconds` · `externalsecret_status_condition` · `outbox_pending` · `outbox_oldest_pending_seconds` · `outbox_dead_total` · `kafka_server_replicamanager_underreplicatedpartitions` · `traefik_service_request_duration_seconds_count`
 
 ## 검증
 

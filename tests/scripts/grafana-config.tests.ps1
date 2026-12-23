@@ -32,6 +32,12 @@
 #   - 규칙마다 plan §Observability & Rollback 표의 그 행(조건 칸 원문)을 고정하고, 그 칸의 백틱 조각이 식 안에 글자 그대로 있는지,
 #     칸의 지속시간(없으면 0s)이 `for`와 같은지 본다 — 표가 바뀌면 이 시험이 먼저 빨개진다(정본은 표 한 곳).
 #   - MetricsAbsent = absent() 6개(각각 label_replace로 구분 — 합집합이 한 시리즈로 뭉치지 않게) · for 30m
+#   - 승인 문면 편차(T096 회차 2 보정 2026-12-23 — DJ-T096-1 · prom-9 · dev-cnpg-1 · summary-1): plan 표(불변)는 CNPG 백업 지표를 in-core
+#     cnpg_collector_last_available_backup_timestamp로 적었지만 백업은 barman-cloud 플러그인이 만들어 그 값은 0에 머문다(라이브 회차 2 prom-11).
+#     CnpgBackupStale 식과 MetricsAbsent 입력 4/6은 플러그인 지표 barman_cloud_cloudnative_pg_io_last_available_backup_timestamp를 쓴다. plan 칸은
+#     원문 그대로 고정하고($RulePins Cond), 칸의 백틱 조각을 식과 대조할 때만 $PlanMetricDeviations 치환(이 한 쌍 · 두 규칙)을 거친다.
+#     PlatformBackupStale 요약은 {{ $labels.exported_component }}를 쓴다 — Alloy가 대상 라벨 component(pod 라벨 app.kubernetes.io/component)를
+#     붙이고 honor_labels 기본값 false라 textfile 지표 자신의 component 라벨은 수집 때 exported_component로 바뀐다(식은 그대로).
 #   - mute timing 일요일 03:00–05:00 Asia/Seoul · contact point(이메일 + Discord ← Vault) · 알림 정책(하위 정책에 mute timing)
 #   - provider 핀(grafana ~> 4.45.0 · vault ~> 5.11.0)과 잠금 파일, 서비스 계정 토큰은 Vault ephemeral로만(상태 파일 0)
 #   - 대시보드 JSON 3개(파싱 · uid · datasource 변수 · 필수 지표(ESO externalsecret_status_condition 포함) · 컨슈머 lag 없음)
@@ -157,14 +163,43 @@ $IsoProbeNames = [string[]]@(
     'TF_DATA_DIR', 'TF_PLUGIN_CACHE_DIR', 'TF_CLI_ARGS', 'TF_CLI_ARGS_init', 'TF_CLI_CONFIG_FILE', 'TF_LOG_PATH', 'TF_VAR_t099_probe',
     'TF_TOKEN_t099_probe_invalid', 'TOFU_T099_PROBE', 'VAULT_T099_PROBE', 'GRAFANA_T099_PROBE', 'TERRAFORM_CONFIG')
 
-# MetricsAbsent의 absent() 대상 6개(plan 표 · tasks T099 문면과 같은 순서).
-$ExpectedAbsentSelectors = [string[]]@(
+# 승인 문면(plan 표 · 불변)과의 지표 편차(T096 회차 2 보정 2026-12-23 — DJ-T096-1 · prom-9). From = plan 칸 원문의 지표 · To = 규칙 식이 쓰는
+# 지표 · Rules = 치환을 받는 규칙(그 밖의 규칙 식에는 From · To 둘 다 없어야 한다 — dev-cnpg-1). 근거: CNPG 백업은 barman-cloud 플러그인이 만들어
+# in-core cnpg_collector_* 값은 0에 머물고 플러그인 지표가 신선하다(라이브 회차 2 prom-11). 두 지표 모두 gitops 스크레이프 keep 목록에 있다.
+$PlanMetricDeviations = @(
+    [pscustomobject]@{
+        Id    = 'DJ-T096-1'
+        From  = 'cnpg_collector_last_available_backup_timestamp'
+        To    = 'barman_cloud_cloudnative_pg_io_last_available_backup_timestamp'
+        Rules = [string[]]@('CnpgBackupStale', 'MetricsAbsent')
+    })
+# 편차를 기록하는 표지 — README 「알림 규칙」 절에 이 표지와 From · To가 함께 든 줄이 있어야 한다(dev-cnpg-1).
+$DeviationMarker = '(T096 회차 2 보정 2026-12-23 — DJ-T096-1 · prom-9)'
+
+# MetricsAbsent의 absent() 대상 6개 — plan 표 원문(같은 순서)과, 그 원문에 편차를 적용한 규칙 식의 대상.
+$PlanAbsentSelectors = [string[]]@(
     'outbox_oldest_pending_seconds{namespace="jt-prod"}',
     'platform_backup_last_success_timestamp',
     'vault_core_unsealed',
     'cnpg_collector_last_available_backup_timestamp',
     'certmanager_certificate_expiration_timestamp_seconds',
     'argocd_app_info')
+$ExpectedAbsentSelectors = [string[]]@(
+    'outbox_oldest_pending_seconds{namespace="jt-prod"}',
+    'platform_backup_last_success_timestamp',
+    'vault_core_unsealed',
+    'barman_cloud_cloudnative_pg_io_last_available_backup_timestamp',
+    'certmanager_certificate_expiration_timestamp_seconds',
+    'argocd_app_info')
+
+# 요약 annotation이 쓰는 라벨(T096 회차 2 보정 2026-12-23 — summary-1): 요약의 {{ $labels.<이름> }} 목록(나오는 순서)을 규칙별로 고정한다.
+#   PlatformBackupStale = exported_component(수집 뒤 라벨 이름 — 머리 주석) · CnpgBackupStale = namespace · pod(job platform/postgresql 대상 라벨).
+$SummaryLabelPins = [ordered]@{
+    'CnpgBackupStale'     = [string[]]@('namespace', 'pod')
+    'PlatformBackupStale' = [string[]]@('exported_component')
+}
+# CnpgBackupStale 요약이 플러그인 기록이라는 것을 밝히는 조각.
+$CnpgSummaryFrag = 'barman-cloud 플러그인'
 
 # 규칙별 고정: Cond = plan 표 조건 칸 원문(마크다운 그대로) · Expr = 규칙 식 전문(골든).
 # 백틱 없는 칸(예: "< 21d")의 임계는 Expr 골든이 그 값을 PromQL로 옮긴 형태를 고정한다(26h = 26*3600 · 21d = 21*86400).
@@ -186,8 +221,9 @@ $RulePins = [ordered]@{
         Expr = 'argocd_app_info{health_status=~"Degraded|Missing|Unknown"}'
     }
     'CnpgBackupStale'     = @{
+        # Cond = plan 칸 원문(불변 — in-core 지표) · Expr = 편차 DJ-T096-1을 적용한 식(플러그인 지표 · T096 회차 2 보정 2026-12-23)
         Cond = '`time() - cnpg_collector_last_available_backup_timestamp > 26*3600`'
-        Expr = 'time() - cnpg_collector_last_available_backup_timestamp > 26*3600'
+        Expr = 'time() - barman_cloud_cloudnative_pg_io_last_available_backup_timestamp > 26*3600'
     }
     'PlatformBackupStale' = @{
         Cond = 'textfile `platform_backup_last_success_timestamp` > 26h'
@@ -383,6 +419,14 @@ function Get-PlanAlertRows([string]$planText) {
 
 function Get-CondFragments([string]$cond) {
     , [string[]]@([regex]::Matches($cond, '`([^`]+)`') | ForEach-Object { $_.Groups[1].Value.Replace('\|', '|') })
+}
+
+# plan 칸 조각 → 규칙 식과 대조할 꼴: 그 규칙이 $PlanMetricDeviations의 Rules에 있으면 From → To(ordinal 치환), 아니면 그대로.
+function ConvertTo-DeviatedFragment([string]$rule, [string]$frag) {
+    foreach ($d in $PlanMetricDeviations) {
+        if (@($d.Rules | Where-Object { Test-Same $_ $rule }).Count -gt 0) { $frag = $frag.Replace($d.From, $d.To) }
+    }
+    $frag
 }
 
 function Get-CondDurations([string]$cond) {
@@ -779,7 +823,12 @@ function Invoke-StackCases($stack, $ctx) {
                 if (-not (Test-Same $expr $pin.Expr)) { $problems.Add("식이 골든과 다르다: [$expr]") }
                 if ($row.Count -eq 1) {
                     foreach ($frag in (Get-CondFragments $row[0].Cond)) {
-                        if (-not $expr.Contains($frag, [StringComparison]::Ordinal)) { $problems.Add("plan 조각 없음: [$frag]") }
+                        # 편차 규칙(DJ-T096-1)은 plan 원문 조각에 From → To를 적용한 꼴을 식에서 찾는다(T096 회차 2 보정 2026-12-23)
+                        $want = ConvertTo-DeviatedFragment $name $frag
+                        if (-not $expr.Contains($want, [StringComparison]::Ordinal)) {
+                            $note = if (Test-Same $want $frag) { '' } else { " (plan 원문 [$frag] — 편차 DJ-T096-1 치환 뒤)" }
+                            $problems.Add("plan 조각 없음: [$want]$note")
+                        }
                     }
                     $durs = Get-CondDurations $row[0].Cond
                     if ($durs.Count -gt 1) { $problems.Add("plan 칸 지속시간이 여럿: $($durs -join ', ')") }
@@ -806,7 +855,47 @@ function Invoke-StackCases($stack, $ctx) {
         $planSels = [string[]]@(if ($row.Count -eq 1) {
                 (Get-CondFragments $row[0].Cond) | ForEach-Object { if ($_ -cmatch '^absent\((.+)\)$') { $Matches[1] } }
             })
-        New-Case 'absent-2' (Test-SeqEqual $planSels $ExpectedAbsentSelectors) "plan 표의 absent() 대상 6개가 계약 목록과 같아야 한다(plan: $($planSels -join ', '))"
+        $mapped = [string[]]@($planSels | ForEach-Object { ConvertTo-DeviatedFragment 'MetricsAbsent' $_ })
+        New-Case 'absent-2' ((Test-SeqEqual $planSels $PlanAbsentSelectors) -and (Test-SeqEqual $mapped $ExpectedAbsentSelectors)) "plan 표의 absent() 대상 6개가 plan 원문 목록과 같고, 편차 DJ-T096-1 치환 뒤 규칙 식 대상과 같아야 한다(plan: $($planSels -join ', ') · 치환 뒤: $($mapped -join ', '))"
+    }
+    # 편차 기록(T096 회차 2 보정 2026-12-23 — DJ-T096-1): ① plan 칸(불변 원문)에는 From이 그대로 있다(칸이 바뀌면 편차 표를 다시 본다) ·
+    #   ② 편차 규칙의 식에는 To가 있고 From이 없다 · ③ 그 밖의 규칙 식에는 From · To 둘 다 없다 · ④ README 「알림 규칙」 절에 표지 + From + To 줄.
+    Invoke-Group 'dev-cnpg-1' {
+        $problems = [Collections.Generic.List[string]]::new()
+        $readmeText = if ($stack.ContainsKey('README.md')) { $stack['README.md'] } else { '' }
+        $ruleSec = [string[]](Get-Arr (Get-MdSection $readmeText '## 알림 규칙'))
+        foreach ($d in $PlanMetricDeviations) {
+            foreach ($rn in $d.Rules) {
+                $row = @(if ($planRows) { $planRows | Where-Object { Test-Same $_.Name $rn } })
+                if ($row.Count -ne 1 -or -not $row[0].Cond.Contains($d.From, [StringComparison]::Ordinal)) { $problems.Add("plan 행 $rn 칸에 $($d.From)이 없다 — 편차 $($d.Id) 표를 다시 본다") }
+                $r = Get-Rule $rn
+                $expr = if ($r) { [string]$r.expr } else { '' }
+                if (-not $expr.Contains($d.To, [StringComparison]::Ordinal)) { $problems.Add("$rn 식에 $($d.To) 없음") }
+                if ($expr.Contains($d.From, [StringComparison]::Ordinal)) { $problems.Add("$rn 식에 아직 $($d.From)") }
+            }
+            foreach ($r in @(if ($rules) { $rules })) {
+                $n = [string]$r.name
+                if (@($d.Rules | Where-Object { Test-Same $_ $n }).Count -gt 0) { continue }
+                $e = [string]$r.expr
+                if ($e.Contains($d.From, [StringComparison]::Ordinal) -or $e.Contains($d.To, [StringComparison]::Ordinal)) { $problems.Add("편차 밖 규칙 $n 식에 $($d.From) 또는 $($d.To)") }
+            }
+            $noted = @($ruleSec | Where-Object { $_.Contains($DeviationMarker, [StringComparison]::Ordinal) -and $_.Contains($d.From, [StringComparison]::Ordinal) -and $_.Contains($d.To, [StringComparison]::Ordinal) })
+            if ($noted.Count -lt 1) { $problems.Add("README 「알림 규칙」 절에 표지 $DeviationMarker + $($d.From) + $($d.To)가 든 줄이 없다") }
+        }
+        New-Case 'dev-cnpg-1' ($problems.Count -eq 0) "승인 문면 편차 DJ-T096-1(plan 칸 = in-core 원문 · CnpgBackupStale · MetricsAbsent 식 = 플러그인 지표 · README 기록) — $($problems -join ' / ')"
+    }
+    # 요약 라벨(T096 회차 2 보정 2026-12-23 — prom-9): 규칙별 {{ $labels.<이름> }} 목록 = $SummaryLabelPins · CnpgBackupStale 요약 = 플러그인 기록 표현.
+    Invoke-Group 'summary-1' {
+        $problems = [Collections.Generic.List[string]]::new()
+        foreach ($rn in $SummaryLabelPins.Keys) {
+            $r = Get-Rule $rn
+            if ($null -eq $r) { $problems.Add("$rn 규칙 없음"); continue }
+            $got = [string[]]@([regex]::Matches([string]$r.summary, '\{\{ \$labels\.(?<l>[A-Za-z_][A-Za-z0-9_]*) \}\}') | ForEach-Object { $_.Groups['l'].Value })
+            if (-not (Test-SeqEqual $got $SummaryLabelPins[$rn])) { $problems.Add("$rn 요약 라벨 [$($got -join ', ')] (기대 [$($SummaryLabelPins[$rn] -join ', ')])") }
+        }
+        $c = Get-Rule 'CnpgBackupStale'
+        if ($null -ne $c -and -not ([string]$c.summary).Contains($CnpgSummaryFrag, [StringComparison]::Ordinal)) { $problems.Add("CnpgBackupStale 요약에 [$CnpgSummaryFrag] 없음") }
+        New-Case 'summary-1' ($problems.Count -eq 0) "요약 라벨 고정(PlatformBackupStale = exported_component · CnpgBackupStale = namespace/pod · 플러그인 기록) — $($problems -join ' / ')"
     }
 
     # --- 규칙 그룹 배선(HCL) ---
@@ -1410,6 +1499,15 @@ $Regressions = @(
     @{ Id = 'reg-readme-test-vd'; File = 'README.md'; Find = '시험 알림 화면 경로는 공식 문서 기준 — 실제 화면 확인(VD)'; Replace = '시험 알림 화면 경로는 공식 문서 기준'; Expect = @('readme-test-1') }
     @{ Id = 'reg-readme-test-both'; File = 'README.md'; Find = '이메일 1번 · Discord 1번'; Replace = '이메일 1번'; Expect = @('readme-test-1') }
     @{ Id = 'reg-readme-test-reapply'; File = 'README.md'; Find = '도착하지 않으면 다시 apply하지 않는다'; Replace = '도착하지 않으면 다시 apply한다'; Expect = @('readme-test-1') }
+    # T096 회차 2 보정 2026-12-23(DJ-T096-1 · prom-9): 편차를 되돌리거나 · plan 칸을 바꾸거나 · README 기록을 지우거나 · 요약 라벨을 옛 이름으로 두면 FAIL
+    @{ Id = 'reg-cnpg-expr-incore'; File = 'alert-rules.json'; Find = '"expr": "time() - barman_cloud_cloudnative_pg_io_last_available_backup_timestamp > 26*3600"'; Replace = '"expr": "time() - cnpg_collector_last_available_backup_timestamp > 26*3600"'; Expect = @('pin-CnpgBackupStale', 'dev-cnpg-1') }
+    @{ Id = 'reg-absent-cnpg-incore'; File = 'alert-rules.json'; Find = 'label_replace(absent(barman_cloud_cloudnative_pg_io_last_available_backup_timestamp), \"absent_metric\", \"barman_cloud_cloudnative_pg_io_last_available_backup_timestamp\"'; Replace = 'label_replace(absent(cnpg_collector_last_available_backup_timestamp), \"absent_metric\", \"cnpg_collector_last_available_backup_timestamp\"'; Expect = @('absent-1', 'pin-MetricsAbsent', 'dev-cnpg-1') }
+    @{ Id = 'reg-absent-cnpg-label'; File = 'alert-rules.json'; Find = '\"absent_metric\", \"barman_cloud_cloudnative_pg_io_last_available_backup_timestamp\"'; Replace = '\"absent_metric\", \"cnpg_collector_last_available_backup_timestamp\"'; Expect = @('absent-1', 'pin-MetricsAbsent', 'dev-cnpg-1') }
+    @{ Id = 'reg-deviation-leak'; File = 'alert-rules.json'; Find = '"expr": "outbox_oldest_pending_seconds > 60"'; Replace = '"expr": "outbox_oldest_pending_seconds > 60 unless on() barman_cloud_cloudnative_pg_io_last_available_backup_timestamp"'; Expect = @('dev-cnpg-1') }
+    @{ Id = 'reg-plan-cnpg-cell'; File = '<plan>'; Find = '`time() - cnpg_collector_last_available_backup_timestamp > 26*3600`'; Replace = '`time() - barman_cloud_cloudnative_pg_io_last_available_backup_timestamp > 26*3600`'; Expect = @('pin-CnpgBackupStale', 'dev-cnpg-1') }
+    @{ Id = 'reg-readme-deviation'; File = 'README.md'; Find = $DeviationMarker; Replace = '(보정)'; Expect = @('dev-cnpg-1') }
+    @{ Id = 'reg-backup-summary-label'; File = 'alert-rules.json'; Find = '{{ $labels.exported_component }}'; Replace = '{{ $labels.component }}'; Expect = @('summary-1') }
+    @{ Id = 'reg-cnpg-summary-plugin'; File = 'alert-rules.json'; Find = $CnpgSummaryFrag; Replace = 'CNPG'; Expect = @('summary-1') }
 )
 
 function Invoke-RegressionCases($stack, $ctx) {

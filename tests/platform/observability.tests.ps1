@@ -1,6 +1,8 @@
 # tests/platform/observability.tests.ps1 — US7 관측 검사(T096 · 시험 먼저 — FAIL 확인): Grafana Cloud(Prometheus · Loki · Tempo · 알림 규칙 · mute timing ·
 #   사용량) + Sentry. 문면 밖 단언(absent() 입력 · node_uname 조인 · 신선도 · CNPG 두 지표 · Tempo 24 h · runbook_url 절대 URL)은 quickstart US7
 #   「T096 보정 2026-12-15」 표시와 결정 DJ-T096-1…5 · DJ-T096-10(r3 · 라이브 회차 1(2026-12-16))을 따른다(tasks.md는 불변).
+#   (T096 회차 2 보정 2026-12-23 — DJ-T096-1 · prom-9) 라이브 회차 2 뒤: CnpgBackupStale · MetricsAbsent 입력 4/6 = barman-cloud 플러그인 지표(alert-rules.json —
+#   prom-5 · prom-11은 그 파일에서 읽으므로 코드는 그대로다) · prom-9 선택 · 집계 라벨 = exported_component(tasks.md 문면의 component가 아니다 — 아래 prom-9).
 # Run (라이브 창 — 사용자 동석. 값은 화면 · argv · 파일 · 클립보드에 내지 않는다):
 #     $env:GRAFANA_VIEWER_TOKEN = (Read-Host -AsSecureString 'Grafana Viewer SA token (glsa_...)' | ConvertFrom-SecureString -AsPlainText)
 #     $env:SENTRY_READ_TOKEN = (Read-Host -AsSecureString 'Sentry read-only token (empty = SKIP)' | ConvertFrom-SecureString -AsPlainText)
@@ -16,12 +18,16 @@
 #   prom-2…7 MetricsAbsent의 absent() 입력 6개(infra/grafana/alert-rules.json의 MetricsAbsent 식에서 읽는다 — 식 순서)마다 count(<선택자>) ≥ 1   T098
 #   prom-8   count(outbox_pending) ≥ 1(tasks.md 문면) · count(outbox_dead_total) ≥ 1(quickstart US7 Explore 줄 · r1 H2a — relay 9464의
 #            이름표 없는 Counter라 프로세스 시작부터 0으로 나온다). 하나라도 비면 그 이름을 적어 [gate] until T098              T098
-#   prom-9   platform_backup_last_success_timestamp{component=~"k3s|vault"}: component마다 정확히 1 시리즈 · 값 > 0 · 나이 < 26 h   T098
+#   prom-9   platform_backup_last_success_timestamp{exported_component=~"k3s|vault"}: exported_component마다 정확히 1 시리즈 · 값 > 0 ·
+#            나이 < 26 h(T096 회차 2 보정 2026-12-23 — DJ-T096-1 · prom-9: platform-backup.sh는 component="<c>"를 쓰지만 Alloy가 대상 라벨
+#            component(pod 라벨 app.kubernetes.io/component = metrics)를 붙이고 honor_labels 기본값 false라 수집 뒤 그 라벨은 exported_component다 —
+#            회차 2의 component 선택자는 0 시리즈였다)                                                                  T098
 #   prom-10  node_uname 조인(infra/grafana/README.md 「라이브 실측(T096 인계)」 1–3 — 질의 글자 그대로): 1 = nodename joshtech-api ·
 #            joshtech-cache 둘 · 값 1 · 2 · 3 = 각 정확히 1 시리즈(조인이 비면 NodeMemoryHigh가 조용히 정상 — fail-open)        T098
 #   prom-11  CNPG 백업 신선도(VD-T098-l · DJ-T096-1): CnpgBackupStale 식(alert-rules.json — 'time() - <지표> > 26*3600')이 쓰는 지표가 1 시리즈 이상 ·
 #            값 > 0 · 나이 < 26 h. in-core cnpg_collector_… · 플러그인 barman_cloud_cloudnative_pg_io_… 두 값을 함께 적는다. 쓰는 지표가 낡았는데
-#            다른 쪽이 신선하면 FAIL 문구가 「CnpgBackupStale과 MetricsAbsent 입력을 그 지표로 바꾼다」를 적는다                 T098
+#            다른 쪽이 신선하면 FAIL 문구가 「CnpgBackupStale과 MetricsAbsent 입력을 그 지표로 바꾼다」를 적는다. 회차 2(2026-12-23) 뒤 그 전환을
+#            했다(T096 회차 2 보정 2026-12-23 — DJ-T096-1): 쓰는 지표 = 플러그인 지표 · in-core 값(0)은 기록만 한다                T098
 #   logs-1   Loki {namespace="jt-prod",app="identity-admin"} 최근 15분 ≥ 1줄(query_range limit=1 · 줄 내용은 출력하지 않는다)      T098
 #   traces-1 Tempo {resource.service.name="identity-admin"} 최근 24 h ≥ 1(limit 20)                                      T098(G-PR3/4)
 #   rules-1  규칙 그룹 jt-platform(정확히 1개)의 규칙 이름 = tasks.md T096의 13개(빠짐 · 남음 · 중복 0)                         T099
@@ -123,7 +129,8 @@ function Get-ObservabilityContract {
         AllocNodesQuery    = 'count(count by (node) (kube_node_status_allocatable{resource="memory"}))'
         NodeCount          = 2
         OutboxSelectors    = @('outbox_pending', 'outbox_dead_total')
-        BackupSelector     = 'platform_backup_last_success_timestamp{component=~"k3s|vault"}'
+        BackupSelector     = 'platform_backup_last_success_timestamp{exported_component=~"k3s|vault"}'   # T096 회차 2 보정 2026-12-23(prom-9)
+        BackupLabel        = 'exported_component'   # 수집 뒤 라벨 이름(platform-backup.sh의 component — 머리 주석 prom-9) · 하네스 OS10
         BackupComponents   = @('k3s', 'vault')
         MaxAgeSec          = 93600
         JoinQueries        = @(
@@ -496,19 +503,21 @@ function Test-SeriesPresent($r, [string]$sel, [int]$exact, [string]$note, [strin
     if ($c.n -ge 1) { return @('PASS', "${sel}: $n series (>= 1$note)") }
     return (Resolve-EmptyResult "0 series for $sel" $task $getTasks)
 }
-# prom-9: 플랫폼 백업 두 구성 요소 → @(status, detail)
+# prom-9: 플랫폼 백업 두 구성 요소 → @(status, detail). 구성 요소는 계약 BackupLabel(exported_component)로 가른다 — 대상 라벨 component(= metrics)로
+#   가르지 않는다(T096 회차 2 보정 2026-12-23 — DJ-T096-1 · prom-9).
 function Test-PlatformBackup($r, $c, [string]$task, [scriptblock]$getTasks) {
     if (-not $r.ok) { return @('FAIL', $r.error) }
     $all = @($r.series)
     if ($all.Count -eq 0) { return (Resolve-EmptyResult "0 series for $($c.BackupSelector)" $task $getTasks) }
     $maxH = Format-Count ([decimal]$c.MaxAgeSec / 3600)
+    $lbl = [string]$c.BackupLabel
     $parts = @(); $problems = @()
     foreach ($comp in $c.BackupComponents) {
-        $sub = @($all | Where-Object { Eq (Get-Label $_ 'component') $comp })
+        $sub = @($all | Where-Object { Eq (Get-Label $_ $lbl) $comp })
         $f = Get-Freshness $sub $c.MaxAgeSec
-        if ($sub.Count -ne 1) { $problems += "component=$comp $($sub.Count) series (expected exactly 1)" }
-        elseif (-not $f.fresh) { $problems += "component=$comp $($f.text) (expected < $maxH h)" }
-        $parts += "component=$comp $($f.text)"
+        if ($sub.Count -ne 1) { $problems += "$lbl=$comp $($sub.Count) series (expected exactly 1)" }
+        elseif (-not $f.fresh) { $problems += "$lbl=$comp $($f.text) (expected < $maxH h)" }
+        $parts += "$lbl=$comp $($f.text)"
     }
     if ($problems.Count -gt 0) { return @('FAIL', "$($c.BackupSelector): $($problems -join '; ')") }
     return @('PASS', "$($c.BackupSelector): $($parts -join '; ') (each exactly 1 series, < $maxH h)")

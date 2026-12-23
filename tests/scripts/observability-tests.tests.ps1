@@ -32,6 +32,12 @@
 #     자르면 뒤쪽 logs · traces 이름(DJ-T096-4 확정용 · 회차 2는 수집 뒤)이 사라진다(O21 — instance 16 + logs/traces 4 = 600자 넘는 줄 전부 ·
 #     4001자 목록 = 앞 4000자 + '...'). 다른 줄의 600자 상한과 O19 회차 1 재현 줄은 그대로다. O19-4: stderr가 비어 있다(녹취는 콘솔 —
 #     stdout과 stderr를 함께 담으므로 stdout만 대조하면 stderr에 더한 줄을 놓친다).
+#   - 회차 2 보정(T096 회차 2 보정 2026-12-23 — DJ-T096-1 · prom-9) 추가: CnpgBackupStale · MetricsAbsent 입력 4/6 = barman-cloud 플러그인 지표(in-core
+#     cnpg_collector_*는 0 — 행복 경로 픽스처도 0 · O04 prom-11 PASS = 플러그인 지표 판정) · 옛 식(in-core)이면 회차 2 prom-11 줄 글자 그대로(O12) ·
+#     플러그인 지표 26 h = 낡음(O07) · Test-CnpgBackup 표(OF19) · prom-9 선택자 = exported_component(Alloy 대상 라벨 component = metrics가 있어
+#     textfile 자신의 component는 수집 때 exported_component로 바뀐다 — 픽스처 시리즈는 두 라벨을 함께 싣는다 · OF12-4 · 5) · 회차 1 재현 O19는
+#     prom-5 · prom-9 기대 줄도 바꾼다 · 정적 OS02-3 · 4(CnpgBackupStale 지표 = 플러그인 = MetricsAbsent 입력 4/6) · OS09-4(quickstart 표지) ·
+#     OS10(prom-9 라벨 = PlatformBackupStale 요약 라벨 = 'exported_' + platform-backup.sh의 원래 라벨).
 #
 # 방식 1 — E2E 케이스(O*): 케이스마다 임시 픽스처(%TEMP%/obstest-<guid>)에 하네스 사본(repo/tests/platform/observability.tests.ps1) ·
 #   repo/infra/grafana/alert-rules.json(실물 사본 또는 변형) · repo/specs/003-platform-foundation/tasks.md(합성 — 미체크 · 체크 · 0줄 · 2줄) ·
@@ -291,12 +297,17 @@ $KSentry = "$sHost/api/0/projects/joshtech/joshtech-admin/events/?statsPeriod=24
 
 $ruleNames = @('NodeMemoryHigh', 'ArgoAppOutOfSync', 'ArgoAppUnhealthy', 'CnpgBackupStale', 'PlatformBackupStale', 'PvcUsageHigh', 'VaultSealed',
     'CertExpiringSoon', 'QuotaNearLimit', 'NodeDiskLow', 'OutboxOldestPending', 'MetricsAbsent', 'UpgradeJobFailed')
+# 입력 4/6 = barman-cloud 플러그인 지표(T096 회차 2 보정 2026-12-23 — DJ-T096-1: 백업은 플러그인이 만들어 in-core cnpg_collector_*는 0에 머문다)
 $absentSels = @('outbox_oldest_pending_seconds{namespace="jt-prod"}', 'platform_backup_last_success_timestamp', 'vault_core_unsealed',
-    'cnpg_collector_last_available_backup_timestamp', 'certmanager_certificate_expiration_timestamp_seconds', 'argocd_app_info')
+    'barman_cloud_cloudnative_pg_io_last_available_backup_timestamp', 'certmanager_certificate_expiration_timestamp_seconds', 'argocd_app_info')
 $absentCounts = @('1', '2', '1', '1', '5', '20')
 $selAlloc = 'kube_node_status_allocatable{resource="memory"}'
 $qAllocNodes = "count(count by (node) ($selAlloc))"   # r1 L8: 서로 다른 노드 수
-$selBackup ='platform_backup_last_success_timestamp{component=~"k3s|vault"}'
+# prom-9(T096 회차 2 보정 2026-12-23): Alloy가 대상 라벨 component(= pod 라벨 app.kubernetes.io/component = metrics)를 붙이고 honor_labels가 false라
+#   textfile 지표 자신의 component="k3s|vault"는 수집 때 exported_component가 된다 — 픽스처 시리즈는 component = metrics와 exported_component를 함께 싣는다
+$lblBackup = 'exported_component'
+$selBackup = 'platform_backup_last_success_timestamp{exported_component=~"k3s|vault"}'
+function BackupLabels([string]$comp) { return [ordered]@{ __name__ = 'platform_backup_last_success_timestamp'; component = 'metrics'; exported_component = $comp } }
 $joinQ = @(
     'count by (nodename) (node_uname_info{nodename=~"joshtech-api|joshtech-cache"})',
     '(node_memory_MemTotal_bytes - node_memory_MemAvailable_bytes) * on(instance) group_left(nodename) node_uname_info{nodename="joshtech-api"}',
@@ -374,11 +385,12 @@ function New-Routes {
     for ($i = 0; $i -lt 6; $i++) { $r[(KProm "count($($absentSels[$i]))")] = Resp (Cnt $absentCounts[$i]) }
     $r[(KProm 'count(outbox_pending)')] = Resp (Cnt '2')
     $r[(KProm 'count(outbox_dead_total)')] = Resp (Cnt '2')
-    $r[(KProm $selBackup)] = Resp (Vec @((S "$($T0 - 18000)" ([ordered]@{ __name__ = 'platform_backup_last_success_timestamp'; component = 'k3s' })), (S "$($T0 - 14400)" ([ordered]@{ __name__ = 'platform_backup_last_success_timestamp'; component = 'vault' }))))
+    $r[(KProm $selBackup)] = Resp (Vec @((S "$($T0 - 18000)" (BackupLabels 'k3s')), (S "$($T0 - 14400)" (BackupLabels 'vault'))))
     $r[(KProm $joinQ[0])] = Resp (Vec @((S '1' ([ordered]@{ nodename = 'joshtech-api' })), (S '1' ([ordered]@{ nodename = 'joshtech-cache' }))))
     $r[(KProm $joinQ[1])] = Resp (Vec @(S '8053063680' ([ordered]@{ instance = 'joshtech-api'; nodename = 'joshtech-api' })))
     $r[(KProm $joinQ[2])] = Resp (Vec @(S '4294967296' ([ordered]@{ instance = 'joshtech-cache'; nodename = 'joshtech-cache' })))
-    $r[(KProm $mCnpg)] = Resp (Vec @(S "$($T0 - 21600)" ([ordered]@{ __name__ = $mCnpg; namespace = 'data'; pod = 'pg-main-1' })))
+    # in-core = 0(플러그인이 백업을 만들면 그 값은 0에 머문다 — 라이브 회차 2) · 플러그인 = 6 h 전(T096 회차 2 보정 2026-12-23 — DJ-T096-1)
+    $r[(KProm $mCnpg)] = Resp (Vec @(S '0' ([ordered]@{ __name__ = $mCnpg; namespace = 'data'; pod = 'pg-main-1' })))
     $r[(KProm $mBarman)] = Resp (Vec @(S "$($T0 - 21600)" ([ordered]@{ __name__ = $mBarman; namespace = 'data'; pod = 'pg-main-1' })))
     $r[(KProm $qPvc)] = Resp $EmptyVec
     $r[(KLoki $lokiSel)] = Resp (Loki 1)
@@ -626,13 +638,13 @@ function Want-Pass([string]$id) {
         'prom-2' { return 'outbox_oldest_pending_seconds{namespace="jt-prod"}: 1 series (>= 1 -- MetricsAbsent input 1/6)' }
         'prom-3' { return 'platform_backup_last_success_timestamp: 2 series (>= 1 -- MetricsAbsent input 2/6)' }
         'prom-4' { return 'vault_core_unsealed: 1 series (>= 1 -- MetricsAbsent input 3/6)' }
-        'prom-5' { return 'cnpg_collector_last_available_backup_timestamp: 1 series (>= 1 -- MetricsAbsent input 4/6)' }
+        'prom-5' { return 'barman_cloud_cloudnative_pg_io_last_available_backup_timestamp: 1 series (>= 1 -- MetricsAbsent input 4/6)' }
         'prom-6' { return 'certmanager_certificate_expiration_timestamp_seconds: 5 series (>= 1 -- MetricsAbsent input 5/6)' }
         'prom-7' { return 'argocd_app_info: 20 series (>= 1 -- MetricsAbsent input 6/6)' }
         'prom-8' { return 'outbox_pending: 2 series; outbox_dead_total: 2 series (>= 1 each -- relay 9464 outbox_* metrics)' }
-        'prom-9' { return 'platform_backup_last_success_timestamp{component=~"k3s|vault"}: component=k3s 1 series, oldest 5.0 h; component=vault 1 series, oldest 4.0 h (each exactly 1 series, < 26 h)' }
+        'prom-9' { return 'platform_backup_last_success_timestamp{exported_component=~"k3s|vault"}: exported_component=k3s 1 series, oldest 5.0 h; exported_component=vault 1 series, oldest 4.0 h (each exactly 1 series, < 26 h)' }
         'prom-10' { return 'node_uname_info join: check 1 nodename joshtech-api, joshtech-cache (value 1 each); check 2 (nodename="joshtech-api") 1 series; check 3 (nodename="joshtech-cache") 1 series -- infra/grafana/README.md live checks 1-3' }
-        'prom-11' { return 'CnpgBackupStale uses cnpg_collector_last_available_backup_timestamp: 1 series, oldest 6.0 h; barman_cloud_cloudnative_pg_io_last_available_backup_timestamp: 1 series, oldest 6.0 h (recorded -- VD-T098-l) -- the in-use metric is < 26 h old' }
+        'prom-11' { return 'CnpgBackupStale uses barman_cloud_cloudnative_pg_io_last_available_backup_timestamp: 1 series, oldest 6.0 h; cnpg_collector_last_available_backup_timestamp: 1 series, 1 with value 0 (no backup recorded) (recorded -- VD-T098-l) -- the in-use metric is < 26 h old' }
         'logs-1' { return '{namespace="jt-prod",app="identity-admin"}: >= 1 log line in the last 15 min (query_range limit=1)' }
         'traces-1' { return '{resource.service.name="identity-admin"}: 3 trace(s) in the last 24 h (limit 20)' }
         'rules-1' { return 'rule group jt-platform: 13 rules = the 13 names of tasks.md T096' }
@@ -682,7 +694,17 @@ $liveUsage1Old = 'FAIL usage-1: 0 series for sum(grafanacloud_instance_active_se
 # DJ-T096-10: 빈 결과의 <무엇> — usage-2(r2 L9)와 같은 꼴로 두 원인을 적는다
 $liveUsage1What = "0 series for $qActive -- no metric ingestion yet, or the usage metric name differs (VD DJ-T096-4; see the obs usage-names line)"
 $liveUsage1Gate = "[gate] until T098 ($liveUsage1What; T098 unchecked in tasks.md)"
-$liveRound1Want = @($liveRound1Recorded | ForEach-Object { if (Test-Same $_ $liveUsage1Old) { "FAIL usage-1: $liveUsage1Gate" } else { $_ } })
+# T096 회차 2 보정 2026-12-23(DJ-T096-1 · prom-9): 회차 1 뒤 MetricsAbsent 입력 4/6이 플러그인 지표로, prom-9 선택자가 exported_component로 바뀌었다 —
+#   기록 원문은 그대로 두고 기대 줄에서만 두 줄을 바꾼다(usage-1과 같은 방식 · prom-11 줄은 두 지표 이름 순서 = 계약 CnpgMetrics라 그대로다)
+$liveProm5Old = 'FAIL prom-5: [gate] until T098 (0 series for cnpg_collector_last_available_backup_timestamp; T098 unchecked in tasks.md)'
+$liveProm9Old = 'FAIL prom-9: [gate] until T098 (0 series for platform_backup_last_success_timestamp{component=~"k3s|vault"}; T098 unchecked in tasks.md)'
+$liveRound1Swaps = @(
+    @($liveUsage1Old, "FAIL usage-1: $liveUsage1Gate"),
+    @($liveProm5Old, "FAIL prom-5: [gate] until T098 (0 series for $($absentSels[3]); T098 unchecked in tasks.md)"),
+    @($liveProm9Old, "FAIL prom-9: [gate] until T098 (0 series for $selBackup; T098 unchecked in tasks.md)"))
+$liveRound1Want = @($liveRound1Recorded | ForEach-Object { $line = $_; $hit = @($liveRound1Swaps | Where-Object { Test-Same $_[0] $line }); if ($hit.Count -eq 1) { $hit[0][1] } else { $line } })
+# 라이브 회차 2(2026-12-23) prom-11 줄 — 고치기 전 식(CnpgBackupStale = in-core)이 낸 그대로(컨트롤러 기록 · O12가 옛 식 변형으로 재현한다)
+$liveRound2Prom11 = 'CnpgBackupStale uses cnpg_collector_last_available_backup_timestamp: 1 series, 1 with value 0 (no backup recorded); barman_cloud_cloudnative_pg_io_last_available_backup_timestamp: 1 series, oldest 10.2 h (recorded -- VD-T098-l) -- the in-use metric is not fresh while barman_cloud_cloudnative_pg_io_last_available_backup_timestamp is: switch CnpgBackupStale and the MetricsAbsent input to it (DJ-T096-1)'
 $liveObsNames = "$($liveUsageNames -join ', ') (usage metrics visible to this token -- VD DJ-T096-4)"
 # 두 줄 목록의 차이(줄 번호 · 받은 줄 · 기대 줄) — 같으면 빈 목록
 function Get-LineDiffs($got, $want) {
@@ -829,12 +851,13 @@ try {
         $r2 = Invoke-Harness $d2
         Assert-IdExact 'O06-2: tasks.md missing -> FAIL, state unknown' $r2 'prom-8' 'FAIL' @('0 series for outbox_pending and outbox_dead_total, and the state of T098 is unknown: tasks.md is not a readable file: specs/003-platform-foundation/tasks.md')
     }
-    Test-Case 'O07' 'boundaries and anomalies -> FAIL with the reason: allocatable 3, backup 26 h, join 2, CNPG in-core 0 (barman fresh -> switch hint), 14 rules (missing/unexpected/duplicated), relative runbook_url, MetricsAbsent firing, 2 mute timings, 8000 series, 40 GB, Sentry without request_id' {
+    Test-Case 'O07' 'boundaries and anomalies -> FAIL with the reason: allocatable 3, backup 26 h, join 2, CNPG plugin metric (in use) 26 h with in-core 0 (stale, no switch hint), 14 rules (missing/unexpected/duplicated), relative runbook_url, MetricsAbsent firing, 2 mute timings, 8000 series, 40 GB, Sentry without request_id' {
         $rt = New-Routes
         $rt[(KProm "count($selAlloc)")] = Resp (Cnt '3')
-        $rt[(KProm $selBackup)] = Resp (Vec @((S "$($T0 - 3600)" ([ordered]@{ component = 'k3s' })), (S "$($T0 - 93600)" ([ordered]@{ component = 'vault' }))))
+        $rt[(KProm $selBackup)] = Resp (Vec @((S "$($T0 - 3600)" (BackupLabels 'k3s')), (S "$($T0 - 93600)" (BackupLabels 'vault'))))
         $rt[(KProm $joinQ[1])] = Resp (Vec @((S '1' ([ordered]@{ instance = 'a' })), (S '2' ([ordered]@{ instance = 'b' }))))
-        $rt[(KProm $mCnpg)] = Resp (Vec @(S '0' ([ordered]@{ pod = 'pg-main-1' })))
+        # T096 회차 2 보정 2026-12-23(DJ-T096-1): 쓰는 지표 = 플러그인 — 26.0 h(경계 = 낡음) · in-core 0 → 둘 다 신선하지 않다(바꿀 곳 안내 없음)
+        $rt[(KProm $mBarman)] = Resp (Vec @(S "$($T0 - 93600)" ([ordered]@{ pod = 'pg-main-1' })))
         $rules = @(Good-Rules | Where-Object { -not (Test-Same $_.name 'UpgradeJobFailed') })
         $rules = @($rules | ForEach-Object { if (Test-Same $_.name 'MetricsAbsent') { Rule 'MetricsAbsent' 'firing' 'ok' $null @([ordered]@{ labels = [ordered]@{ alertname = 'MetricsAbsent'; absent_metric = 'vault_core_unsealed' }; state = 'Alerting' }, [ordered]@{ labels = [ordered]@{ alertname = 'MetricsAbsent'; absent_metric = 'argocd_app_info' }; state = 'Alerting' }) } elseif (Test-Same $_.name 'ArgoAppOutOfSync') { Rule 'ArgoAppOutOfSync' 'inactive' 'nodata' 'docs/runbooks/incident-response.md#argo-app-out-of-sync' } else { $_ } })
         $rules += @((Rule 'NodeMemoryHigh' 'pending' 'ok'), (Rule 'ExtraRule'))
@@ -848,9 +871,9 @@ try {
         $r = Invoke-Harness $d
         Assert-Run 'O07' $r $d
         Assert-IdExact 'O07-prom-1: 3 series on 2 nodes != 2' $r 'prom-1' 'FAIL' @('kube_node_status_allocatable{resource="memory"}: 3 series on 2 distinct node(s) (expected exactly 2 series on 2 distinct nodes -- one per node)')
-        Assert-IdExact 'O07-prom-9: vault 26.0 h = stale' $r 'prom-9' 'FAIL' @("${selBackup}: component=vault 1 series, oldest 26.0 h (expected < 26 h)")
+        Assert-IdExact 'O07-prom-9: vault 26.0 h = stale' $r 'prom-9' 'FAIL' @("${selBackup}: ${lblBackup}=vault 1 series, oldest 26.0 h (expected < 26 h)")
         Assert-IdExact 'O07-prom-10: join check 2 has 2 series' $r 'prom-10' 'FAIL' @('node_uname_info join: check 2 (nodename="joshtech-api") 2 series (expected exactly 1)')
-        Assert-IdExact 'O07-prom-11: in-core 0, barman fresh -> switch hint (DJ-T096-1)' $r 'prom-11' 'FAIL' @("CnpgBackupStale uses ${mCnpg}: 1 series, 1 with value 0 (no backup recorded); ${mBarman}: 1 series, oldest 6.0 h (recorded -- VD-T098-l) -- the in-use metric is not fresh while $mBarman is: switch CnpgBackupStale and the MetricsAbsent input to it (DJ-T096-1)")
+        Assert-IdExact 'O07-prom-11: plugin metric (in use) 26.0 h, in-core 0 -> stale, no switch hint (DJ-T096-1 applied)' $r 'prom-11' 'FAIL' @("CnpgBackupStale uses ${mBarman}: 1 series, oldest 26.0 h; ${mCnpg}: 1 series, 1 with value 0 (no backup recorded) (recorded -- VD-T098-l) -- the in-use metric must have >= 1 series, every value > 0 and < 26 h old")
         Assert-IdExact 'O07-rules-1: 14 rules, missing/unexpected/duplicated' $r 'rules-1' 'FAIL' @('rule group jt-platform: 14 rule(s) -- missing [UpgradeJobFailed]; unexpected [ExtraRule]; duplicated [NodeMemoryHigh]')
         Assert-IdExact 'O07-rules-2: relative runbook_url (T096 text form) is not the T099 absolute form' $r 'rules-2' 'FAIL' @("runbook_url must be $prefix<kebab(name)>: ArgoAppOutOfSync 'docs/runbooks/incident-response.md#argo-app-out-of-sync'; UpgradeJobFailed rule missing")
         Assert-IdExact 'O07-rules-3: MetricsAbsent firing (absent_metric named), pending duplicate' $r 'rules-3' 'FAIL' @('not Normal: NodeMemoryHigh state pending; MetricsAbsent state firing (absent_metric: argocd_app_info, vault_core_unsealed); UpgradeJobFailed rule missing')
@@ -936,20 +959,22 @@ try {
         foreach ($id in @('prom-1', 'mute-1', 'sentry-1')) { Assert-IdExact "O11-$id old curl" $r2 $id 'FAIL' @('[env] curl 7.50.0 is older than 7.55.0 (-H @- reads the token header from stdin)') }
         Assert 'O11-2: only the version call' (Test-SeqEqual (Get-Keys $d2) @('version')) "got [$((Get-Keys $d2) -join ' || ')]"
     }
-    Test-Case 'O12' 'alert-rules.json drives the derived selectors: MetricsAbsent with 5 absent() -> prom-2..7 FAIL (not derived); CnpgBackupStale on the barman metric -> prom-11 judges barman (in-core 0 recorded); unreadable file -> FAIL' {
+    Test-Case 'O12' 'alert-rules.json drives the derived selectors: MetricsAbsent with 5 absent() -> prom-2..7 FAIL (not derived); CnpgBackupStale on the in-core metric (the pre-fix form) with in-core 0 and the plugin metric 10.2 h old -> prom-11 = the live round 2 line verbatim (switch hint); unreadable file -> FAIL' {
         $doc = [IO.File]::ReadAllText((Join-Path $repo 'infra/grafana/alert-rules.json'), $utf8) | ConvertFrom-Json -Depth 20
         foreach ($x in $doc.rules) {
             if (Test-Same $x.name 'MetricsAbsent') { $x.expr = ($x.expr -replace ' or label_replace\(absent\(argocd_app_info\), "absent_metric", "argocd_app_info", "", ""\)\z', '') }
-            if (Test-Same $x.name 'CnpgBackupStale') { $x.expr = "time() - $mBarman > 26*3600" }
+            # T096 회차 2 보정 2026-12-23: 실물 식은 플러그인 지표다 — 고치기 전 꼴(in-core)로 되돌린 변형이 회차 2 줄을 낸다
+            if (Test-Same $x.name 'CnpgBackupStale') { $x.expr = "time() - $mCnpg > 26*3600" }
         }
         $rt = New-Routes
         $rt[(KProm $mCnpg)] = Resp (Vec @(S '0' ([ordered]@{ pod = 'pg-main-1' })))
+        $rt[(KProm $mBarman)] = Resp (Vec @(S "$($T0 - 36720)" ([ordered]@{ pod = 'pg-main-1' })))
         $d = New-Fixture $rt (New-Tasks) $true "curl 8.10.1 (Windows)`n" (ConvertTo-Json -InputObject $doc -Depth 20)
         $r = Invoke-Harness $d @{ SENTRY_READ_TOKEN = $null }
         Assert-Run 'O12' $r $d
         $derive = 'cannot derive the MetricsAbsent absent() inputs from infra/grafana/alert-rules.json: MetricsAbsent has 5 absent() selector(s) (expected exactly 6)'
         foreach ($i in 2..7) { Assert-IdExact "O12-prom-$i not derived" $r "prom-$i" 'FAIL' @($derive) }
-        Assert-IdExact 'O12-prom-11 judges the barman metric' $r 'prom-11' 'PASS' @("CnpgBackupStale uses ${mBarman}: 1 series, oldest 6.0 h; ${mCnpg}: 1 series, 1 with value 0 (no backup recorded) (recorded -- VD-T098-l) -- the in-use metric is < 26 h old")
+        Assert-IdExact 'O12-prom-11: pre-fix form (in-core) -> the live round 2 line verbatim (switch hint, DJ-T096-1)' $r 'prom-11' 'FAIL' @($liveRound2Prom11)
         Assert 'O12-1: no count() call for a MetricsAbsent input' (@(Get-Keys $d | Where-Object { Has-Text $_ 'count(vault_core_unsealed)' }).Count -eq 0) "got [$((Get-Keys $d) -join ' || ')]"
         $d2 = New-Fixture (New-Routes) (New-Tasks) $true "curl 8.10.1 (Windows)`n" '{ not json'
         $r2 = Invoke-Harness $d2 @{ SENTRY_READ_TOKEN = $null }
@@ -1038,10 +1063,13 @@ try {
         Assert 'O18-2: no proxy call with uid-prom-other; datasources once' (@($k | Where-Object { Has-Text $_ 'uid-prom-other' }).Count -eq 0 -and @($k | Where-Object { Test-Same $_ $KDs }).Count -eq 1) "got [$($k -join ' || ')]"
     }
     # O19–O20: r3(2026-12-16 라이브 회차 1 · DJ-T096-10) — 수집 전 사용량 데이터 소스는 활성 시리즈를 0이 아니라 아예 내지 않는다
-    Test-Case 'O19' 'live round 1 replay (2026-12-16, r3 DJ-T096-10): nothing ingested anywhere (the usage data source returns no active-series and no ingest series -- absent, not 0), owners T098/T099/T100 unchecked, Sentry token set -> the recorded output line for line except usage-1 = [gate] until T098 naming both causes; end line "0 passed, 20 failed, 0 skipped"; exit 1; the widened usage-names query is the one sent' {
+    Test-Case 'O19' 'live round 1 replay (2026-12-16, r3 DJ-T096-10): nothing ingested anywhere (the usage data source returns no active-series and no ingest series -- absent, not 0), owners T098/T099/T100 unchecked, Sentry token set -> the recorded output line for line except usage-1 = [gate] until T098 naming both causes and prom-5/prom-9 naming the round-2 inputs (plugin metric, exported_component); end line "0 passed, 20 failed, 0 skipped"; exit 1; the widened usage-names query is the one sent' {
         $st = @($liveRound1Recorded | ForEach-Object { $mm = [regex]::Match($_, '\A(PASS|FAIL|SKIP) (?<id>[a-z0-9-]+): '); if ($mm.Success) { $mm.Groups['id'].Value } })
         $ob = @($liveRound1Recorded | Where-Object { $_.StartsWith('obs ', [StringComparison]::Ordinal) })
-        Assert 'O19-0: fixture = the recorded transcript (25 lines: 20 status lines in id order, 3 obs lines, a blank line, the end line; the old usage-1 line occurs exactly once)' ((Test-SeqEqual $st $allIds) -and $ob.Count -eq 3 -and $liveRound1Recorded.Count -eq 25 -and @($liveRound1Recorded | Where-Object { Test-Same $_ $liveUsage1Old }).Count -eq 1 -and (Test-Same $liveRound1Recorded[23] '') -and (Test-Same $liveRound1Recorded[24] '0 passed, 20 failed, 0 skipped')) "ids=[$($st -join ',')] obs=$($ob.Count) lines=$($liveRound1Recorded.Count)"
+        # T096 회차 2 보정 2026-12-23: 바꾸는 옛 줄 셋(usage-1 · prom-5 · prom-9)이 기록에 정확히 한 번씩 있고, 기대 줄과 기록이 그 세 줄에서만 다르다
+        $swapOnce = @($liveRound1Swaps | Where-Object { $old = $_[0]; @($liveRound1Recorded | Where-Object { Test-Same $_ $old }).Count -ne 1 })
+        $wantDiff = @(Get-LineDiffs $liveRound1Recorded $liveRound1Want)
+        Assert 'O19-0: fixture = the recorded transcript (25 lines: 20 status lines in id order, 3 obs lines, a blank line, the end line; the old usage-1, prom-5 and prom-9 lines occur exactly once each and are the only lines the expectation changes)' ((Test-SeqEqual $st $allIds) -and $ob.Count -eq 3 -and $liveRound1Recorded.Count -eq 25 -and $swapOnce.Count -eq 0 -and $wantDiff.Count -eq 3 -and (Test-Same $liveRound1Recorded[23] '') -and (Test-Same $liveRound1Recorded[24] '0 passed, 20 failed, 0 skipped')) "ids=[$($st -join ',')] obs=$($ob.Count) lines=$($liveRound1Recorded.Count) swaps-not-once=$($swapOnce.Count) want-diff=$($wantDiff.Count)"
         $d = New-Fixture (New-LiveRound1Routes)
         $r = Invoke-Harness $d
         Assert-Run 'O19' $r $d
@@ -1054,7 +1082,7 @@ try {
             if ($o.Success) { Assert "O19-obs-$($o.Groups['id'].Value) = the live line" (Test-SeqEqual (Get-Obs $r $o.Groups['id'].Value) @($o.Groups['t'].Value)) "got [$((Get-Obs $r $o.Groups['id'].Value) -join ' || ')]" }
         }
         $diffs = @(Get-LineDiffs (Get-Lines $r) $liveRound1Want)
-        Assert 'O19-2: the whole output = the recorded transcript with only the usage-1 line replaced (line for line -- nothing added, dropped or reordered)' ($diffs.Count -eq 0) "$($diffs.Count) line(s) differ: $((@($diffs | Select-Object -First 5)) -join ' || ')"
+        Assert 'O19-2: the whole output = the recorded transcript with only the usage-1, prom-5 and prom-9 lines replaced (line for line -- nothing added, dropped or reordered)' ($diffs.Count -eq 0) "$($diffs.Count) line(s) differ: $((@($diffs | Select-Object -First 5)) -join ' || ')"
         $keys = @(Get-Keys $d); $want = @(Expected-Keys)
         Assert "O19-3: the $($want.Count) expected calls in order -- the usage-names call is the widened grafanacloud_(instance|logs|traces)_ query" (Test-SeqEqual $keys $want) "got [$($keys -join ' || ')]"
         Assert 'O19-4: stderr is empty (the live transcript is the console -- stdout and stderr together)' ([string]::IsNullOrEmpty($r.err)) (Format-Result $r)
@@ -1444,16 +1472,22 @@ try {
         $x = J (QEmpty) (QEmpty) (QEmpty)
         Assert 'OF11-6: all three empty -> [gate] until T098' ((Test-Same $x[0] 'FAIL') -and (Test-Same $x[1] '[gate] until T098 (0 series for the node_uname_info join -- infra/grafana/README.md live checks 1-3; T098 unchecked in tasks.md)')) ($x -join ' :: ')
     }
-    Test-Case 'OF12' 'Test-PlatformBackup: exactly one series per component (B2 — a duplicate fresh series or a missing component FAILs)' {
+    Test-Case 'OF12' 'Test-PlatformBackup: exactly one series per exported_component (B2 — a duplicate fresh series or a missing component FAILs; T096 round 2 — the target label component=metrics is not the backup component)' {
         $m = Mod 'Test-PlatformBackup'
         $con = & (Mod 'Get-ObservabilityContract') { Get-ObservabilityContract }
         function P($rows) { return @(& $m { param($r, $cc, $g) Test-PlatformBackup $r $cc 'T098' $g } (QR $rows) $con $gt098) }
-        $x = P @(@(@{ component = 'k3s'; instance = 'a' }, ($T0 - 3600)), @(@{ component = 'k3s'; instance = 'b' }, ($T0 - 3600)), @(@{ component = 'vault' }, ($T0 - 3600)))
-        Assert 'OF12-1: [B2] two fresh k3s series -> FAIL' ((Test-Same $x[0] 'FAIL') -and (Test-Same $x[1] "${selBackup}: component=k3s 2 series (expected exactly 1)")) ($x -join ' :: ')
-        $x = P @(, @(@{ component = 'k3s' }, ($T0 - 3600)))
-        Assert 'OF12-2: [B2] vault missing -> FAIL' ((Test-Same $x[0] 'FAIL') -and (Test-Same $x[1] "${selBackup}: component=vault 0 series (expected exactly 1)")) ($x -join ' :: ')
-        $x = P @(@(@{ component = 'k3s' }, ($T0 - 3600)), @(@{ component = 'vault' }, ($T0 - 7200)))
-        Assert 'OF12-3: one fresh series each -> PASS' ((Test-Same $x[0] 'PASS') -and (Test-Same $x[1] "${selBackup}: component=k3s 1 series, oldest 1.0 h; component=vault 1 series, oldest 2.0 h (each exactly 1 series, < 26 h)")) ($x -join ' :: ')
+        $x = P @(@(@{ exported_component = 'k3s'; instance = 'a' }, ($T0 - 3600)), @(@{ exported_component = 'k3s'; instance = 'b' }, ($T0 - 3600)), @(@{ exported_component = 'vault' }, ($T0 - 3600)))
+        Assert 'OF12-1: [B2] two fresh k3s series -> FAIL' ((Test-Same $x[0] 'FAIL') -and (Test-Same $x[1] "${selBackup}: ${lblBackup}=k3s 2 series (expected exactly 1)")) ($x -join ' :: ')
+        $x = P @(, @(@{ exported_component = 'k3s' }, ($T0 - 3600)))
+        Assert 'OF12-2: [B2] vault missing -> FAIL' ((Test-Same $x[0] 'FAIL') -and (Test-Same $x[1] "${selBackup}: ${lblBackup}=vault 0 series (expected exactly 1)")) ($x -join ' :: ')
+        $x = P @(@(@{ exported_component = 'k3s' }, ($T0 - 3600)), @(@{ exported_component = 'vault' }, ($T0 - 7200)))
+        Assert 'OF12-3: one fresh series each -> PASS' ((Test-Same $x[0] 'PASS') -and (Test-Same $x[1] "${selBackup}: ${lblBackup}=k3s 1 series, oldest 1.0 h; ${lblBackup}=vault 1 series, oldest 2.0 h (each exactly 1 series, < 26 h)")) ($x -join ' :: ')
+        # T096 회차 2 보정 2026-12-23(prom-9): textfile의 원래 라벨 component만 있는 시리즈는 세지 않는다(수집 뒤에는 그 꼴로 오지 않는다) ·
+        #   대상 라벨 component = metrics와 exported_component를 함께 실은 시리즈(라이브 꼴)는 exported_component로 센다
+        $x = P @(@(@{ component = 'k3s' }, ($T0 - 3600)), @(@{ component = 'vault' }, ($T0 - 3600)))
+        Assert 'OF12-4: [round 2] only the raw component label (k3s, vault) -> FAIL 0 series per exported_component' ((Test-Same $x[0] 'FAIL') -and (Test-Same $x[1] "${selBackup}: ${lblBackup}=k3s 0 series (expected exactly 1); ${lblBackup}=vault 0 series (expected exactly 1)")) ($x -join ' :: ')
+        $x = P @(@(@{ component = 'metrics'; exported_component = 'k3s' }, ($T0 - 3600)), @(@{ component = 'metrics'; exported_component = 'vault' }, ($T0 - 7200)))
+        Assert 'OF12-5: [round 2] live shape (component=metrics + exported_component) -> PASS' ((Test-Same $x[0] 'PASS') -and (Test-Same $x[1] "${selBackup}: ${lblBackup}=k3s 1 series, oldest 1.0 h; ${lblBackup}=vault 1 series, oldest 2.0 h (each exactly 1 series, < 26 h)")) ($x -join ' :: ')
     }
     Test-Case 'OF13' 'Test-SentryEvents: a JSON object (HTTP 200, not an array) is [env] even when it carries a request_id tag (B3); array -> judged; [] -> [gate] until T100' {
         $m = Mod 'Test-SentryEvents'
@@ -1530,6 +1564,24 @@ try {
         $z = & $m { param($o, $n) Resolve-DataSourcesFromSettings $o $n } $doc $names
         Assert 'OF18-3: missing name and unusable uid -> [env] naming the data source' ((Test-Same $z['usage'].error '[env] data source grafanacloud-usage not in GET /api/frontend/settings') -and (Test-Same $z['prom'].error '[env] data source grafanacloud-joshuatech-prom has an unusable uid in GET /api/frontend/settings (expected [A-Za-z0-9_-]{1,64})') -and (Test-Same $z['logs'].uid 'uid-logs')) "usage=[$($z['usage'].error)] prom=[$($z['prom'].error)]"
     }
+    Test-Case 'OF19' 'Test-CnpgBackup (T096 round 2, DJ-T096-1): the in-use metric decides; the live round 2 values (in-core 0, plugin 10.2 h) PASS with the plugin metric in use and FAIL with the switch hint with in-core in use; both stale -> plain FAIL; both empty -> [gate]; a metric outside the two -> FAIL' {
+        $m = Mod 'Test-CnpgBackup'
+        $con = & (Mod 'Get-ObservabilityContract') { Get-ObservabilityContract }
+        function C($inUse, $cn, $bm) { return @(& $m { param($b, $u, $cc, $g) Test-CnpgBackup $b $u $cc 'T098' $g } @{ $mCnpg = $cn; $mBarman = $bm } $inUse $con $gt098) }
+        $zero = QR @(, @(@{ namespace = 'data'; pod = 'pg-main-1' }, 0))
+        $b102 = QR @(, @(@{ namespace = 'data'; pod = 'pg-main-1' }, ($T0 - 36720)))
+        $b26 = QR @(, @(@{ namespace = 'data'; pod = 'pg-main-1' }, ($T0 - 93600)))
+        $x = C $mBarman $zero $b102
+        Assert 'OF19-1: plugin metric in use, live round 2 values -> PASS (in-core 0 recorded)' ((Test-Same $x[0] 'PASS') -and (Test-Same $x[1] "CnpgBackupStale uses ${mBarman}: 1 series, oldest 10.2 h; ${mCnpg}: 1 series, 1 with value 0 (no backup recorded) (recorded -- VD-T098-l) -- the in-use metric is < 26 h old")) ($x -join ' :: ')
+        $x = C $mCnpg $zero $b102
+        Assert 'OF19-2: in-core in use, live round 2 values -> FAIL = the live round 2 line (switch hint)' ((Test-Same $x[0] 'FAIL') -and (Test-Same $x[1] $liveRound2Prom11)) ($x -join ' :: ')
+        $x = C $mBarman $zero $b26
+        Assert 'OF19-3: plugin metric 26.0 h, in-core 0 -> plain FAIL (no switch hint)' ((Test-Same $x[0] 'FAIL') -and (Test-Same $x[1] "CnpgBackupStale uses ${mBarman}: 1 series, oldest 26.0 h; ${mCnpg}: 1 series, 1 with value 0 (no backup recorded) (recorded -- VD-T098-l) -- the in-use metric must have >= 1 series, every value > 0 and < 26 h old")) ($x -join ' :: ')
+        $x = C $mBarman (QEmpty) (QEmpty)
+        Assert 'OF19-4: both empty -> [gate] until T098 naming both (contract order)' ((Test-Same $x[0] 'FAIL') -and (Test-Same $x[1] "[gate] until T098 (0 series for $mCnpg and $mBarman; T098 unchecked in tasks.md)")) ($x -join ' :: ')
+        $x = C 'up' $zero $b102
+        Assert 'OF19-5: a metric outside the two -> FAIL naming both' ((Test-Same $x[0] 'FAIL') -and (Test-Same $x[1] "CnpgBackupStale metric 'up' is not one of $mCnpg, $mBarman")) ($x -join ' :: ')
+    }
 
     # ================= 정적 드리프트 =================
     $con = $null
@@ -1565,7 +1617,9 @@ try {
         Assert 'OS02-1: derived = expression, 6' ($x.ok -and $raw.Count -eq 6 -and (Test-SeqEqual $x.selectors $raw)) "derived=[$($x.selectors -join ',')] raw=[$($raw -join ',')] err=$($x.error)"
         Assert 'OS02-2: this harness agrees' (Test-SeqEqual $raw $absentSels) "raw=[$($raw -join ',')]"
         $cn = & (Mod 'Get-CnpgAlertMetric') { param($d) Get-CnpgAlertMetric $d } $realRules
-        Assert 'OS02-3: CnpgBackupStale metric is one of the two recorded CNPG metrics' ($cn.ok -and (In-Set $con.CnpgMetrics $cn.metric) -and (Test-SeqEqual $con.CnpgMetrics @($mCnpg, $mBarman))) "metric=$($cn.metric) err=$($cn.error)"
+        # T096 회차 2 보정 2026-12-23(DJ-T096-1 적용): 쓰는 지표 = 플러그인 지표 · 그 지표가 MetricsAbsent 입력 4/6이다(부재 감시가 알림이 쓰는 지표를 본다)
+        Assert 'OS02-3: CnpgBackupStale metric = the barman-cloud plugin metric (DJ-T096-1 applied), one of the two recorded CNPG metrics' ($cn.ok -and (In-Set $con.CnpgMetrics $cn.metric) -and (Test-Same $cn.metric $mBarman) -and (Test-SeqEqual $con.CnpgMetrics @($mCnpg, $mBarman))) "metric=$($cn.metric) err=$($cn.error)"
+        Assert 'OS02-4: MetricsAbsent input 4/6 = the CnpgBackupStale metric (no absent() input names the in-core metric)' ($x.ok -and $cn.ok -and (Test-Same ([string]$x.selectors[3]) $cn.metric) -and @($x.selectors | Where-Object { Test-Same $_ $mCnpg }).Count -eq 0) "input4=$(if ($x.ok) { $x.selectors[3] }) metric=$($cn.metric)"
     }
     Test-Case 'OS03' 'runbook_url: contract prefix = variables.tf runbook_base_url default + the alert-rules.json relative path; each relative path = #kebab(name)' {
         $vars = Read-Repo 'infra/grafana/variables.tf'
@@ -1629,6 +1683,21 @@ try {
         Assert 'OS09-2: the old overclaim 「위 조회는 … 단언한다」 is gone' (-not (Has-Text $t '위 조회는 `tests/platform/observability.tests.ps1`이 단언한다')) 'old overclaim sentence still present'
         $cleanup = $t.IndexOf('Remove-Item Env:GRAFANA_VIEWER_TOKEN', [StringComparison]::Ordinal); $run = $t.IndexOf('pwsh -NoProfile -File tests/platform/observability.tests.ps1', [StringComparison]::Ordinal)
         Assert 'OS09-3: the cleanup step comes after the run command' ($run -ge 0 -and $cleanup -gt $run) "run=$run cleanup=$cleanup"
+        # T096 회차 2 보정 2026-12-23: 같은 문단이 prom-9 라벨(exported_component)과 CnpgBackupStale = 플러그인 지표를 표지와 함께 적는다
+        $need4 = @('(T096 회차 2 보정 2026-12-23 — DJ-T096-1 · prom-9)', "``$($con.BackupLabel)``", "``$mBarman``")
+        $miss4 = @($need4 | Where-Object { -not (Has-Text $t $_) })
+        Assert 'OS09-4: [round 2] the paragraph carries the round-2 marker, the exported_component label and the plugin metric' ($para.Count -eq 1 -and $miss4.Count -eq 0) "missing=[$($miss4 -join ' | ')]"
+    }
+    Test-Case 'OS10' 'prom-9 label (T096 round 2): contract BackupLabel = exported_component = the PlatformBackupStale summary label = ''exported_'' + the label platform-backup.sh writes; BackupSelector = <metric>{<BackupLabel>=~"k3s|vault"}' {
+        if ($null -eq $con) { throw 'contract unavailable' }
+        $sum = [string](@($realRules.rules | Where-Object { Test-Same $_.name 'PlatformBackupStale' })[0].summary)
+        $sumLabels = @([regex]::Matches($sum, '\{\{ \$labels\.(?<l>[A-Za-z_][A-Za-z0-9_]*) \}\}') | ForEach-Object { $_.Groups['l'].Value })
+        $pb = Read-Repo 'infra/bootstrap/platform-backup.sh'
+        $raw = @([regex]::Matches($pb, 'platform_backup_last_success_timestamp\{(?<l>[a-z_]+)="%s"\}') | ForEach-Object { $_.Groups['l'].Value } | Select-Object -Unique)
+        $wantSel = 'platform_backup_last_success_timestamp{' + $con.BackupLabel + '=~"' + (@($con.BackupComponents) -join '|') + '"}'
+        Assert 'OS10-1: contract BackupLabel = exported_component and BackupSelector is built from it' ((Test-Same $con.BackupLabel $lblBackup) -and (Test-Same $con.BackupSelector $wantSel) -and (Test-Same $con.BackupSelector $selBackup)) "label=$($con.BackupLabel) selector=$($con.BackupSelector)"
+        Assert 'OS10-2: PlatformBackupStale summary uses exactly that label' ((Test-SeqEqual $sumLabels @($con.BackupLabel))) "summary labels=[$($sumLabels -join ',')]"
+        Assert 'OS10-3: platform-backup.sh writes the raw label the ingest rename prefixes (exported_<raw>)' ($raw.Count -eq 1 -and (Test-Same $con.BackupLabel ('exported_' + $raw[0]))) "raw=[$($raw -join ',')]"
     }
 
     foreach ($o in $script:only) {

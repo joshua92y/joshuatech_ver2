@@ -68,6 +68,7 @@
 #### cnpg-backup-stale
 
 - **알림** `CnpgBackupStale` — `pg-main`의 마지막 사용 가능한 베이스 백업이 오래됐다(조건 = plan 표). 예약은 `ScheduledBackup` 매일 02:00 KST다.
+- **지표**(T096 회차 2 보정 2026-12-23 — DJ-T096-1 · prom-9): (근거 = prom-11 · prom-5) 조건의 지표는 plan 표에 적힌 in-core `cnpg_collector_last_available_backup_timestamp`가 아니라 barman-cloud 플러그인이 기록하는 `barman_cloud_cloudnative_pg_io_last_available_backup_timestamp`다 — 백업을 플러그인이 만들어 in-core 값은 0에 머문다(편차 기록 = `infra/grafana/README.md` 「알림 규칙」). 알림 레이블 `namespace` · `pod`는 그 지표를 내는 CNPG 인스턴스 pod다. Explore에서 볼 때도 플러그인 지표를 본다 — in-core 지표가 0인 것은 고장이 아니다.
 - **영향**: RPO는 WAL 아카이브(`archive_timeout 300` — ≤ 5분)가 지키지만, 복구 시간(베이스 + WAL 재생)이 늘고 보존 30일 끝의 복구 지점이 사라질 수 있다.
 - **확인(agent-view 가능)**: `kubectl -n data get scheduledbackup` · `kubectl -n data get backup --sort-by=.metadata.creationTimestamp` · `kubectl -n data get cluster pg-main -o jsonpath='{.status.conditions[?(@.type=="ContinuousArchiving")].status}'` · `kubectl -n data get externalsecret`(자격 Secret `oci-s3-backup`). 실패 Backup이면 `kubectl -n data get backup <name> -o jsonpath='{.status.error}'`.
 - **조치**: 원인(자격 · 버킷 · 외부 443 정책 · 노드 B CPU)을 고친 뒤 수동 Backup으로 복구 지점을 새로 만든다 — [restore-drill.md](restore-drill.md) §1-4. 데이터를 되살려야 하면 restore-drill §2 시나리오 선택표.
@@ -75,6 +76,7 @@
 #### platform-backup-stale
 
 - **알림** `PlatformBackupStale` — 노드 A `platform-backup.sh`의 성분별(K3s · Vault) 성공 시각(textfile 지표 `platform_backup_last_success_timestamp`)이 오래됐다(조건 = plan 표).
+- **레이블**(T096 회차 2 보정 2026-12-23 — DJ-T096-1 · prom-9): (근거 = prom-9) textfile 파일은 `component="k3s"` · `component="vault"`를 쓰지만 Grafana에서는 그 라벨이 `exported_component`로 보인다 — Alloy가 대상 라벨 `component`(= `metrics`)를 붙이고 `honor_labels`가 기본값 false라 수집 때 이름이 바뀐다. 알림 레이블과 Explore 선택자는 `exported_component`로 본다(예: `platform_backup_last_success_timestamp{exported_component="vault"}`) — 그 지표의 `component`는 늘 `metrics`다.
 - **영향**: K3s 롤백 · Vault 복원의 복원점이 낡는다([rollback.md](rollback.md) · [vault-unseal.md](vault-unseal.md) §7). SUC `prepare` 게이트가 같은 스크립트이므로 다음 업그레이드 창도 멈춘다(그것이 의도다).
 - **확인(운영자)**: `ssh ssh-a "systemctl list-timers platform-backup.timer --no-pager; sudo journalctl -u platform-backup.service --since -2d --no-pager | tail -n 40"` · `ssh ssh-a "cat /var/lib/node_exporter/textfile_collector/platform_backup_k3s.prom /var/lib/node_exporter/textfile_collector/platform_backup_vault.prom"` · 버킷(`svc-verify`): `oci --profile svc-verify --auth security_token os object list --bucket-name joshuatech-backup-platform --prefix k3s/ --query 'data[].name' --output table`(`vault/`도 같은 꼴).
 - **조치**: 저널의 실패 줄로 원인(인스턴스 프린시펄 · age 공개키 · Vault 성분의 port-forward · 디스크)을 고친 뒤 수동 실행 `ssh ssh-a "sudo /usr/local/bin/platform-backup.sh"`(멱등 — 새 ts 객체가 하나 더 생길 뿐). 한 성분만이면 `--components k3s`(또는 `vault`). 지표 자체가 없으면 [metrics-absent](#metrics-absent).
@@ -122,7 +124,7 @@
 #### metrics-absent
 
 - **알림** `MetricsAbsent` — 핵심 지표 6개(조건 6개 = plan 표) 가운데 하나 이상이 끊겼다. 지표가 끊기면 그 지표의 알림은 조용히 통과하므로 이 알림이 다른 알림보다 먼저다.
-- **확인**: 알림 상세에서 참인 조건을 찾는다 → 그 지표의 원천으로 간다: outbox = relay 컨테이너(9464) · 플랫폼 백업 = 노드 A textfile · Vault = Vault telemetry · CNPG = cnpg 지표 · 인증서 = cert-manager · Argo = argocd 지표. 공통 경로는 Alloy다: `kubectl -n monitoring get pods`(agent-view 가능) · `kubectl -n monitoring logs ds/<alloy daemonset> --since=30m`.
+- **확인**: 알림 상세에서 참인 조건을 찾는다 → 그 지표의 원천으로 간다: outbox = relay 컨테이너(9464) · 플랫폼 백업 = 노드 A textfile · Vault = Vault telemetry · CNPG = barman-cloud 플러그인 지표 `barman_cloud_cloudnative_pg_io_last_available_backup_timestamp`(CNPG 인스턴스 pod — in-core `cnpg_collector_last_available_backup_timestamp`가 아니다 · T096 회차 2 보정 2026-12-23 — DJ-T096-1 · prom-9) · 인증서 = cert-manager · Argo = argocd 지표. 공통 경로는 Alloy다: `kubectl -n monitoring get pods`(agent-view 가능) · 지표 수집 = `kubectl -n monitoring logs statefulset/k8s-monitoring-alloy-metrics -c alloy --since=30m`(노드 A 싱글턴 — 스크레이프 · remote_write 오류) · 로그 수집 = `kubectl -n monitoring logs ds/k8s-monitoring-alloy-logs -c alloy --since=30m`.
 - **조치**: 원천이 죽었으면 그 컴포넌트의 알림 절 · 런북으로, 원천이 살아 있으면 스크레이프 경로(`monitoring` → 대상 ns NetworkPolicy 행 — contracts/network-policy.md 매트릭스)를 본다. 노드 A 전체가 조용하면 [노드 A 장애](#노드-a-장애). 경로를 고친 뒤 조건 지속시간이 지나야 해제된다.
 
 #### upgrade-job-failed
