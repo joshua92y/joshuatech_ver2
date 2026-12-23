@@ -296,8 +296,9 @@ $c = $LASTEXITCODE
 Write-Host ($o.TrimEnd())
 Check 'codex-parity' ($c -eq 0 -and $o -match '(?m)^\d+ passed, 0 failed\r?$') "exit=$c; see Codex parity test output above"
 
-# 1g. host-prep (T014) — tests/infra/host-prep.tests.ps1: infra/bootstrap/host-prep.sh 정적 검사(원문만; 노드 실행 없음).
-#     SKIP 없이 fail closed(스크립트 부재 = 전 단언 FAIL; 유일한 SKIP 줄은 bash 부재 시 syntax-1 뿐이며 합계에 들어가지 않는다).
+# 1g. host-prep (T014) — tests/infra/host-prep.tests.ps1: infra/bootstrap/host-prep.sh 정적 검사 + iptables 절 픽스처 실행
+#     (T098 보정 2026-12-23 — run-0–7: 원문 절을 떼어 가짜 iptables · 픽스처 rules.v4 · 격리 자식으로 돈다 · 노드 실행 없음).
+#     SKIP 없이 fail closed(스크립트 부재 = 전 단언 FAIL; SKIP 줄은 bash 부재 시 syntax-1 · run 뿐이며 합계에 들어가지 않는다).
 #     1f와 같은 양성 증거 규율: exit 0 이면서 요약 줄 'N passed, 0 failed'가 있어야 PASS(빈 출력 = FAIL).
 $o = pwsh -NoProfile -ExecutionPolicy Bypass -File tests/infra/host-prep.tests.ps1 2>&1 | Out-String
 $c = $LASTEXITCODE

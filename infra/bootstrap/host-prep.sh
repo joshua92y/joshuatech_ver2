@@ -4,13 +4,18 @@
 # 대상: OCI VM.Standard.A1.Flex(aarch64) 위 Canonical Ubuntu 24.04 (재이미지 직후의 노드 A joshtech_api_1st / 노드 B joshtech_cache).
 # root 로 실행한다(sudo). 재실행해도 같은 최종 상태이고 중복·오류가 없어야 한다(.claude/rules/infra.md "Bootstrap and operations scripts") —
 # 모든 변경 단계는 "존재 검사 → 없을 때만 변경" 형태이며, 마지막 summary 의 "changes this run" 이 2회차에 0(노드 A 2회차는 v1 키 제거 1건)이면
-# 멱등이 증명된 것이다. 정적 계약은 tests/infra/host-prep.tests.ps1 이 고정한다.
+# 멱등이 증명된 것이다. 정적 계약과 iptables 절의 실행 시험(가짜 iptables · 픽스처 rules.v4 — 새 노드 · 실행 중 노드 · 재실행)은
+# tests/infra/host-prep.tests.ps1 이 고정한다.
 #
 # 실행 방법(운영자 워크스테이션, PowerShell 7 — '<' 입력 리다이렉션이 없고 파이프는 끝에 CRLF 를 붙이므로 scp 로 올려서 실행한다):
 #   scp -i <키> infra/bootstrap/host-prep.sh ubuntu@<노드 IP>:/tmp/host-prep.sh
 #   ssh -i <키> ubuntu@<노드 IP> "sudo NEW_PUBKEY='<ssh-ed25519 공개 키 한 줄>' NODE_ROLE=<platform|data> bash /tmp/host-prep.sh"
 #   (POSIX 셸에서는 ssh ... 'sudo NEW_PUBKEY=... NODE_ROLE=... bash -s' < infra/bootstrap/host-prep.sh 도 된다 — 본문은 main 을 </dev/null 로
 #    호출하므로 자식 명령이 stdin 의 스크립트 본문을 먹지 않는다.)
+#   실행 중인 K3s 노드에 규칙만 더할 때(T098 보정 2026-12-23 — VD-T098-d 의 9100/tcp 처럼)도 같은 스크립트를 다시 돌린다: K3s(k3s · k3s-agent)가
+#   활성이면 netfilter-persistent reload(전체 재적재 — kube-proxy·flannel 의 런타임 체인을 지운다) 대신 빠진 규칙만 REJECT 앞에 라이브 삽입하고,
+#   나머지 단계는 present/unchanged 로 지나간다. NEW_PUBKEY 는 노드의 authorized_keys 에 이미 있는 그 한 줄을 넘기고(다른 값이면 키가 한 줄 더
+#   추가된다) DROP_V1_KEY 는 주지 않는다. K3s 가 멈춘 노드에서 돌리면 reload 경로를 타므로 먼저 K3s 활성을 확인한다.
 #
 # 입력(환경 변수; sudo VAR=값 형식 — sudoers 의 command ALL 매치가 명령행 환경 변수 지정을 허용한다):
 #   NEW_PUBKEY   필수. 운영자 새 키(설계 표기 jt-ops, 실명 joshuatech-ops)의 공개 키 한 줄. ssh-ed25519 또는 sk-ssh-ed25519@openssh.com 만.
@@ -37,8 +42,8 @@ export DEBIAN_FRONTEND=noninteractive
 # 기본값을 바꾸면 여기와 T035 config.yaml 을 함께 바꾼다.
 POD_CIDR="${POD_CIDR:-10.42.0.0/16}"
 SERVICE_CIDR="${SERVICE_CIDR:-10.43.0.0/16}"
-# infra/oci/network.tf vcn cidr_block. 노드 간 K3s 포트(6443·51820/udp·10250)의 허용 출발지 — NSG(nsg-cluster 자기참조)가 VNIC 에서 이미
-# 노드 간으로 좁히고, 호스트 방화벽은 그 안쪽의 2차 경계다.
+# infra/oci/network.tf vcn cidr_block. 노드 간 K3s 포트(6443·51820/udp·10250)와 node-exporter 9100/tcp(T098 보정 2026-12-23 — VD-T098-d)의 허용
+# 출발지 — NSG(nsg-cluster 자기참조)가 VNIC 에서 이미 노드 간으로 좁히고, 호스트 방화벽은 그 안쪽의 2차 경계다.
 VCN_CIDR="${VCN_CIDR:-10.0.0.0/16}"
 RULES_V4=/etc/iptables/rules.v4
 WG_MODULES_CONF=/etc/modules-load.d/wireguard.conf
@@ -201,10 +206,15 @@ setup_wireguard_module() {
 # 반드시 그 REJECT 줄 "앞"에 넣는다. InstanceServices 체인·iSCSI(169.254.0.2:3260) 규칙은 Oracle 이 제거를 금지하므로 그대로 둔다.
 # 규칙 문자열은 iptables-save 정규형으로 적어 두어 grep -x 로 정확히 재인식한다(멱등).
 input_rules() {
+  # 9100/tcp(T098 보정 2026-12-23 — VD-T098-d): node-exporter(k8s-monitoring DaemonSet, hostNetwork — 노드 IP:9100). 노드 A 의 alloy-metrics 파드가
+  # 두 노드 IP:9100 을 긁는다. 노드 B 로 가는 파드 트래픽은 flannel 이 노드 A private IP 로 masquerade 하므로 파드 CIDR 규칙이 아니라 이 VCN 출발
+  # 규칙에 걸린다(노드 A 자기 노드는 로컬 전달이라 출발 = 파드 IP). 두 역할 공통 · 10250 과 같은 꼴 · 같은 자리(REJECT 앞). 근거 = 2026-12-23
+  # 실측(노드 B INPUT 에 9100 규칙 0 → 이미지의 REJECT · T096 prom-10). 정본 = contracts/network-policy.md 외부 매트릭스 node-exporter 행.
   printf '%s\n' \
     "-A INPUT -s $VCN_CIDR -p tcp -m tcp --dport 6443 -j ACCEPT" \
     "-A INPUT -s $VCN_CIDR -p udp -m udp --dport 51820 -j ACCEPT" \
     "-A INPUT -s $VCN_CIDR -p tcp -m tcp --dport 10250 -j ACCEPT" \
+    "-A INPUT -s $VCN_CIDR -p tcp -m tcp --dport 9100 -j ACCEPT" \
     "-A INPUT -s $POD_CIDR -j ACCEPT" \
     "-A INPUT -s $SERVICE_CIDR -j ACCEPT"
   # 노드 A 만: Cloudflare → 443. NSG(nsg-node-a-platform)가 Cloudflare IPv4 로 이미 한정한다. ServiceLB(klipper-lb) hostPort 는 DNAT 되어
@@ -292,7 +302,7 @@ setup_iptables() {
     # shellcheck disable=SC2086
     iptables ${rule/#-A /-C } || die "적용 뒤에도 커널에 없다: $rule"
   done < <(input_rules; forward_rules)
-  log "iptables OK (6443/tcp, 51820/udp, 10250/tcp, pod $POD_CIDR, svc $SERVICE_CIDR, forward $POD_CIDR$([ "$NODE_ROLE" = platform ] && printf ', 443/tcp'))"
+  log "iptables OK (6443/tcp, 51820/udp, 10250/tcp, 9100/tcp, pod $POD_CIDR, svc $SERVICE_CIDR, forward $POD_CIDR$([ "$NODE_ROLE" = platform ] && printf ', 443/tcp'))"
 }
 
 # ---------- (e) 패키지 ----------
