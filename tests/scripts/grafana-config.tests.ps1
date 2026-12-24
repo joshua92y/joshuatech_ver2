@@ -15,8 +15,10 @@
 #   - kebab 변환기 = tests/scripts/runbooks.tests.ps1의 ConvertTo-Kebab과 바이트 단위로 같은 정의(kebab-parity) · 13개 + 약어 짝(kebab-1)
 #   - Vault 경계(vault-deny-1): infra/vault/policies.tf eso-platform에 grafana-cloud/* deny 두 줄 — 이 스택의 두 경로는 deny로 풀리고
 #     Alloy의 kv/platform/grafana-cloud 자체는 read로 풀린다(Vault glob 최장 접두 규칙을 하네스 안에서 재현)
-#   - README 운영자 선행 조건: deny apply · 정책 되읽기가 값 쓰기보다 먼저(readme-pre-1) · 첫 apply 전 판정 = 슬러그 집합(runbook_url
-#     13개마다 origin/main 판 incident-response.md에 `#### <slug>` 정확히 하나) · 읽기 전용 블록 · apply 블록과 분리(readme-pre-2) ·
+#   - README 운영자 선행 조건: deny apply · 정책 되읽기가 값 쓰기보다 먼저(readme-pre-1) · 런북 링크 판정 = 슬러그 집합(runbook_url
+#     13개마다 origin/main 판 incident-response.md에 `#### <slug>` 정확히 하나) · 읽기 전용 블록 · apply 블록과 분리 · PR #2 병합 뒤
+#     정보용(T099 보정 2026-12-24 — 사용자 결정 UD-1 = A: 첫 apply는 main 병합을 기다리지 않는다 — 새 문장 + 결정 표지가 한 줄 · 옛
+#     「main에 들어간 뒤에만」 문장 0 · 블록 안 옛 관문 문구 「1)로 간다」 0 — readme-pre-2) ·
 #     NodeMemoryHigh 노드 조인 라이브 실측 항목(readme-live-1 — 조인이 비면 경보가 조용히 OK)
 #   - README kv 시드 · 시험 알림(T099 보정 2026-12-16): 값 쓰기 항목 = T099 운영자 블록 쌍(specs/003-platform-foundation/design/t099-blocks/ — 파일 둘 실재) ·
 #     런북 bootstrap.md §4 T099 링크 · 「apply 조건」 · 운영자 절차의 kv 시드 선행 줄(readme-pre-3) · 운영자 절차 다음 절 「첫 apply 뒤 시험 알림」(UI 경로 VD ·
@@ -102,9 +104,17 @@ $VaultGrafanaDenyLines = [string[]]@(
 # Alloy(T098)가 ESO store vault-platform으로 읽는 경로 — deny 뒤에도 read로 풀려야 한다(data-model §8).
 $VaultAlloyPaths = [string[]]@('kv/data/platform/grafana-cloud', 'kv/metadata/platform/grafana-cloud')
 
-# README 첫 apply 전 판정 블록(readme-pre-2 · fix-r2 N5): 제목 개수가 아니라 슬러그 집합을 본다 — alert-rules.json runbook_url의 `#` 뒤
+# README 런북 링크 판정 블록(readme-pre-2 · fix-r2 N5): 제목 개수가 아니라 슬러그 집합을 본다 — alert-rules.json runbook_url의 `#` 뒤
 # 13개마다 origin/main 판 incident-response.md에 `#### <slug>` 줄이 정확히 하나(runbook-anchors와 같은 규칙). 아래 줄은 판정 블록 안에
 # 원문 그대로(TrimEnd 뒤 ordinal) 정확히 한 번씩 있어야 하고, 블록의 코드 줄(주석 밖)에는 금지 조각이 없어야 한다(읽기 전용).
+# T099 보정 2026-12-24(사용자 결정 UD-1 = A): 이 블록은 첫 apply의 관문이 아니라 모노레포 PR #2가 main에 병합된 뒤 돌리는 정보용 확인이다 —
+# 병합 전까지 알림 링크 13개는 404(받아들인 위험). 운영자 절차의 문장 = $ReadmeLinkRule + $ReadmeUd1Marker(한 줄 · 정확히 하나 · 판정 블록 앞),
+# 옛 문장 $ReadmeLinkRuleOld는 README 어디에도 0, 판정 블록 주석에 $ReadmeJudgeInfoFrags가 모두 있고 블록 안에 옛 관문 문구 $ReadmeJudgeGateOld 0.
+$ReadmeLinkRule = '첫 apply는 `docs/runbooks/incident-response.md`와 앵커 13개가 main에 들어가기를 기다리지 않는다'
+$ReadmeLinkRuleOld = '첫 apply는 `docs/runbooks/incident-response.md`와 앵커 13개가 main에 들어간 뒤에만 한다'
+$ReadmeUd1Marker = '(T099 보정 2026-12-24 — 사용자 결정 UD-1 = A)'
+$ReadmeJudgeInfoFrags = [string[]]@('PR #2', '정보용')
+$ReadmeJudgeGateOld = '1)로 간다'
 $ReadmeJudgeLines = [string[]]@(
     'git cat-file -e origin/main:docs/runbooks/incident-response.md; "incident-response.md on origin/main: exit=$LASTEXITCODE (기대 0)"',
     '$slugs = @((Get-Content -Raw -Encoding utf8 infra/grafana/alert-rules.json | ConvertFrom-Json).rules | ForEach-Object { ($_.runbook_url -split ''#'', 2)[1] })',
@@ -1024,8 +1034,10 @@ function Invoke-StackCases($stack, $ctx) {
         New-Case 'readme-pre-1' $ok "README 운영자 준비물: deny apply · 정책 되읽기 항목(1개)이 값 쓰기 항목(1개)보다 앞이어야 한다(deny 항목 $($denyIdx -join ',') · 쓰기 항목 $($writeIdx -join ',') · 항목 $($items.Count)개)"
     }
     Invoke-Group 'readme-pre-2' {
-        # 첫 apply 전 판정(F2 · fix-r2 N5): 판정은 슬러그 집합 비교($ReadmeJudgeLines)이고, 읽기 전용 코드 블록 하나에만 있으며, 그 블록은
-        # apply 블록과 다른 블록이고 그보다 앞이다. 선행 조건 문장은 판정 블록보다 앞이다.
+        # 런북 링크 판정(F2 · fix-r2 N5): 판정은 슬러그 집합 비교($ReadmeJudgeLines)이고, 읽기 전용 코드 블록 하나에만 있으며, 그 블록은
+        # apply 블록과 다른 블록이고 그보다 앞이다. 링크 확인 문장은 판정 블록보다 앞이다.
+        # T099 보정 2026-12-24(사용자 결정 UD-1 = A): 문장 = 「첫 apply는 main 병합을 기다리지 않는다」 + 결정 표지(한 줄) · 옛 「main에 들어간 뒤에만」
+        # 문장은 README 전체에 0 · 판정 블록은 PR #2 병합 뒤 정보용(주석 조각) · 블록 안에 옛 관문 문구(1)로 간다) 0.
         $sec = [string[]](Get-Arr (Get-MdSection $readme '## 운영자 절차(plan · apply — 에이전트는 실행하지 않는다)'))
         $problems = [Collections.Generic.List[string]]::new()
         # 코드 블록: ``` 줄이 차례로 열고 닫는다(닫히지 않은 블록 = 문제).
@@ -1043,22 +1055,28 @@ function Invoke-StackCases($stack, $ctx) {
         $judge = Find-Fences 'git cat-file -e origin/main:docs/runbooks/incident-response.md'
         # apply 블록 = apply 고정 줄이 든 블록(T099 보정 2026-12-16 — -chdir도 따옴표: 이전 조각 'tofu -chdir=infra/grafana apply ')
         $apply = Find-Fences $ReadmeApplyCmd
-        $iRule = @(for ($i = 0; $i -lt $sec.Count; $i++) { if ($sec[$i].Contains('첫 apply는 `docs/runbooks/incident-response.md`와 앵커 13개가 main에 들어간 뒤에만 한다', [StringComparison]::Ordinal)) { $i } })
+        $iRule = @(for ($i = 0; $i -lt $sec.Count; $i++) { if ($sec[$i].Contains($ReadmeLinkRule, [StringComparison]::Ordinal)) { $i } })
         if ($judge.Count -ne 1) { $problems.Add("판정 블록 $($judge.Count)개(1)") }
         if ($apply.Count -ne 1) { $problems.Add("apply 블록 $($apply.Count)개(1)") }
-        if ($iRule.Count -ne 1) { $problems.Add("선행 조건 문장 $($iRule.Count)개(1)") }
+        if ($iRule.Count -ne 1) { $problems.Add("링크 확인 문장 [$ReadmeLinkRule] $($iRule.Count)개(1)") }
+        elseif (-not $sec[$iRule[0]].Contains($ReadmeUd1Marker, [StringComparison]::Ordinal)) { $problems.Add("링크 확인 문장 줄에 결정 표지 $ReadmeUd1Marker 없음") }
+        if ($readme.Contains($ReadmeLinkRuleOld, [StringComparison]::Ordinal)) { $problems.Add("옛 문장 [$ReadmeLinkRuleOld]이 README에 남아 있다(UD-1 = A와 어긋남)") }
         if ($judge.Count -eq 1 -and $apply.Count -eq 1) {
             $j = $judge[0]
             if ($j.Start -ge $apply[0].Start) { $problems.Add('판정 블록이 apply 블록과 같은 블록이거나 그 뒤다') }
-            if ($iRule.Count -eq 1 -and $iRule[0] -ge $j.Start) { $problems.Add('선행 조건 문장이 판정 블록 뒤다') }
+            if ($iRule.Count -eq 1 -and $iRule[0] -ge $j.Start) { $problems.Add('링크 확인 문장이 판정 블록 뒤다') }
             foreach ($need in $ReadmeJudgeLines) { if ((Get-LineCount $j.Lines $need) -ne 1) { $problems.Add("판정 블록에 정확히 한 번 있지 않은 줄: $need") } }
             $code = [string[]]@($j.Lines | Where-Object { -not $_.TrimStart().StartsWith('#', [StringComparison]::Ordinal) })
             foreach ($ban in $ReadmeJudgeForbidden) {
                 $hit = @($code | Where-Object { $_.Contains($ban, [StringComparison]::Ordinal) })
                 if ($hit.Count -gt 0) { $problems.Add("판정 블록(읽기 전용) 코드 줄에 금지 조각 '$ban': $($hit -join ' ; ')") }
             }
+            $comment = (@($j.Lines | Where-Object { $_.TrimStart().StartsWith('#', [StringComparison]::Ordinal) }) -join "`n")
+            foreach ($need in $ReadmeJudgeInfoFrags) { if (-not $comment.Contains($need, [StringComparison]::Ordinal)) { $problems.Add("판정 블록 주석에 없음(정보용 표지): $need") } }
+            $gate = @($j.Lines | Where-Object { $_.Contains($ReadmeJudgeGateOld, [StringComparison]::Ordinal) })
+            if ($gate.Count -gt 0) { $problems.Add("판정 블록에 옛 관문 문구 '$ReadmeJudgeGateOld': $($gate -join ' ; ')") }
         }
-        New-Case 'readme-pre-2' ($problems.Count -eq 0) "README 운영자 절차: 첫 apply 전 판정 = 슬러그 집합(alert-rules.json runbook_url 13개 · origin/main 판에 '#### <slug>' 정확히 하나) · 읽기 전용 블록 · apply 블록과 다른 블록이고 그보다 앞 — $($problems -join ' / ')"
+        New-Case 'readme-pre-2' ($problems.Count -eq 0) "README 운영자 절차: 런북 링크 판정 = 슬러그 집합(alert-rules.json runbook_url 13개 · origin/main 판에 '#### <slug>' 정확히 하나) · 읽기 전용 블록 · apply 블록과 다른 블록이고 그보다 앞 · PR #2 병합 뒤 정보용(UD-1 = A — 첫 apply는 기다리지 않는다) — $($problems -join ' / ')"
     }
     Invoke-Group 'readme-pre-3' {
         # 값 쓰기는 손 명령이 아니라 T099 운영자 블록 쌍(R → W → R)으로 한다 — 쓰기 항목(4)이 블록 폴더 · 파일 둘 · 런북 절 링크 · 「apply 조건」을 가리키고,
@@ -1464,6 +1482,10 @@ $Regressions = @(
     @{ Id = 'reg-readme-count-only'; File = 'README.md'; Find = '$doc = @(git show origin/main:docs/runbooks/incident-response.md | ForEach-Object { $_.TrimEnd() })'; Replace = '(git show origin/main:docs/runbooks/incident-response.md | Select-String -CaseSensitive ''^#### [a-z0-9-]+$'').Count   # 기대 13'; Expect = @('readme-pre-2') }
     @{ Id = 'reg-readme-judge-merged'; File = 'README.md'; Find = ('(기대 빈 목록)"' + "`n" + '```' + "`n`n" + '```powershell'); Replace = '(기대 빈 목록)"'; Expect = @('readme-pre-2') }
     @{ Id = 'reg-readme-judge-write'; File = 'README.md'; Find = 'git fetch origin main'; Replace = "git fetch origin main`ntofu -chdir=infra/grafana init -input=false"; Expect = @('readme-pre-2') }
+    # T099 보정 2026-12-24(사용자 결정 UD-1 = A): 옛 관문 문장 · 결정 표지 없음 · 판정 블록을 다시 첫 apply 관문으로 되돌리면 FAIL
+    @{ Id = 'reg-readme-ud1-old'; File = 'README.md'; Find = $ReadmeLinkRule; Replace = $ReadmeLinkRuleOld; Expect = @('readme-pre-2') }
+    @{ Id = 'reg-readme-ud1-marker'; File = 'README.md'; Find = ('런북 링크 확인' + $ReadmeUd1Marker); Replace = '런북 링크 확인(T099 보정)'; Expect = @('readme-pre-2') }
+    @{ Id = 'reg-readme-judge-gate'; File = 'README.md'; Find = '# 링크 확인(읽기 전용 · 정보용 — PR #2 병합 뒤'; Replace = '# 판정(읽기 전용 — 첫 apply 전): 출력 두 줄이 모두 기대값일 때만 아래 1)로 간다('; Expect = @('readme-pre-2') }
     # T099 보정 2026-12-16(readme-op-1..8): 운영자 절차의 결함을 되살리면 해당 사례가 FAIL한다 · <vault-unseal> 변이 = 정본 §0과 어긋남
     @{ Id = 'reg-readme-op-checklist'; File = 'README.md'; Find = 'docs/runbooks/vault-unseal.md §0 「창 시작 체크리스트(창 B·C·D 첫 줄)」'; Replace = 'infra/vault/backend.tf 머리 절차 0'; Expect = @('readme-op-1') }
     @{ Id = 'reg-unseal-checklist-heading'; File = '<vault-unseal>'; Find = $UnsealChecklistHeading; Replace = '### 창 시작 체크리스트'; Expect = @('readme-op-1') }

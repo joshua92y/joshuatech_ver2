@@ -40,7 +40,8 @@ variable "alert_email" {
 # 규칙 데이터(alert-rules.json)는 spec · plan 문면 그대로 저장소 상대 경로 docs/runbooks/incident-response.md#<slug>를 들고,
 # 알림 메일 · Discord · Grafana UI에서 열리도록 이 값을 앞에 붙인다(공개 저장소 main의 blob 루트 — 끝은 /).
 # 절대 URL은 승인 문면(상대 경로)과의 편차로, 2026-12-11 사용자 결정으로 유지한다(build-notes 기록). 링크는 main에
-# incident-response.md가 있어야 살므로 첫 apply는 그 뒤에만 한다(README.md 「운영자 절차」 판정 블록 · 시험 readme-pre-2 · runbook-url-abs).
+# incident-response.md가 있어야 산다 — 첫 apply는 그 병합을 기다리지 않는다(T099 보정 2026-12-24 — 사용자 결정 UD-1 = A ·
+# 모노레포 PR #2 병합 전까지 링크 404는 받아들인 위험 · 병합 뒤 README.md 「런북 링크 확인」 블록(정보용) · 시험 readme-pre-2 · runbook-url-abs).
 variable "runbook_base_url" {
   description = "알림 annotation runbook_url의 앞부분(저장소 blob 루트 URL · 끝은 /)."
   type        = string
