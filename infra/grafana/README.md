@@ -42,6 +42,7 @@ Grafana Cloud 스택(`https://joshuatech.grafana.net/`)의 대시보드 3 · 알
    - `kv/platform/grafana-cloud/alerting` — 키 `discord_webhook_url`
    - 첫 apply는 그 절의 「apply 조건」(W 끝 줄 `w1gx=PASS …` 또는 `w1gx=SKIP …` + 같은 판의 R 끝 줄 `r1gx=iac=present(…) alerting=present(…)`)을 채운 뒤에만 한다.
 5. plan을 돌리는 Vault 토큰에는 위 두 경로의 `read`와 child 토큰용 `auth/token/create`가 필요하다.
+6. (T099 보정 2026-12-24 — 첫 apply 실측) `alert_email` 주소는 **Grafana Cloud 조직의 구성원**이어야 한다 — Free/Trial 등급은 이메일 알림을 그 Grafana 인스턴스의 사용자에게만 보내고, 구성원 밖 주소면 contact point 생성이 `400 … email addresses specified in the integration are not members of this organization`으로 거부된다(Grafana 공지 「Restrictions on Alerts & Reports for Grafana Cloud Free/Trial Users」). 대표 메일 `contact@joshuatech.dev`는 2026-12-24 조직에 **Viewer**로 초대 · 수락했다(사용자 결정). 재구축 · 스택 교체 때는 apply 전에 이 초대부터 한다.
 
 ## 운영자 절차(plan · apply — 에이전트는 실행하지 않는다)
 
@@ -54,7 +55,7 @@ kv 시드 선행(T099 보정 2026-12-16 · 첫 apply 전 — 그보다 먼저 �
 알림 정책 사전 확인(읽기 전용 · 첫 apply 전 — T099 보정 2026-12-16): `grafana_notification_policy`는 조직의 알림 정책 트리 **전체**를 대체한다(위 「알림 규칙」). 그래서 첫 apply 전에 스택 UI(`https://joshuatech.grafana.net/`)에서 아래 세 화면을 보고, 스택 기본값 말고 다른 것이 하나라도 있으면 멈추고 컨트롤러에 알린다 — 그대로 apply하면 그 정책 트리가 사라진다. 화면 경로와 기본값은 공식 문서 기준 — 실제 화면 확인(VD).
 
 - 알림 정책: Alerts & IRM → Alerting → Notification policies(`/alerting/routes` — Alertmanager 선택 칸이 있으면 `Grafana`) — 기본 정책(Default policy) 하나뿐이고 그 아래 중첩 정책이 0개다.
-- contact point: Alerts & IRM → Alerting → Contact points(`/alerting/notifications`) — 스택 기본 contact point(공식 문서상 `grafana-default-email`) 하나뿐이고 `jt-platform`이 없다.
+- contact point: Alerts & IRM → Alerting → Contact points(`/alerting/notifications`) — 스택 기본 contact point(공식 문서상 `grafana-default-email`) 하나뿐이고 `jt-platform`이 없다. (T099 보정 2026-12-24 — 실측) 이 스택의 기본 수신처 이름은 `empty`(통합 0 · 기본 정책이 사용)였고, 손으로 만든 미사용 contact point 둘(`joshua-email` · `joshuatech-discord`)이 더 있었다 — apply는 관리하지 않는 contact point를 지우지 않으므로 정책 트리가 기본 정책 하나 · 중첩 0이면 진행했다(아래 「첫 apply 기록」).
 - mute timing: Notification policies 화면의 Mute Timings 탭(판에 따라 Time intervals) — 0개다(`k3s-upgrade-window`도 없다 · T096 `mute-1`은 apply 뒤 스택 전체에서 정확히 1개를 기대한다).
 - 컨트롤러에 알리는 꼴(예): `정책 사전 확인: 기본 정책만 · 중첩 0 · contact point 기본 1 · mute timing 0`
 
@@ -233,6 +234,17 @@ Test-Path "$env:USERPROFILE\.vault-token"   # False
 - 컨트롤러에 알리는 꼴(예): `V2 정지점: Plan: 0 to add, 1 to change, 0 to destroy. · # vault_policy.this["eso-platform"] will be updated in-place · 정책 차이 = grafana-cloud deny 두 줄 추가(눈)` → (「plan 확인됨」 뒤) `V3 apply exit=0 · V4 deny 두 줄 각 1번 · grafana-cloud 줄 2개 · 정책 줄 6 · read exit 0 · V5 확인 plan exit=0 · V6 plan 파일 False · .vault-token False · VAULT_* 0`
 - 기록: 실행 뒤 컨트롤러가 [bootstrap.md §4 T099](../../docs/runbooks/bootstrap.md#t099--grafana-iac-자격-kv-시드kvplatformgrafana-cloudiac--alerting) 기록 칸 「선행」 행에 위 줄과 시각(KST, Z 병기)을 적는다(토큰 · 값은 적지 않는다).
 - V1이 기대와 다르면: Vault 상태 이상(`initialized` False · `sealed` True)은 vault-unseal.md §1 · §2 · `cluster_name`이 다르면 창 C의 kubeconfig · 컨텍스트 확인 · 「첫 해석」이 Application이 아니면 그 함수 · 별칭 정의를 걷어낸 새 창 D에서 V1부터 · `VAULT_*`가 있으면 그것이 없는 새 창 D에서 V1부터 · `~/.vault-token`이 있으면 멈추고 사용자에게 보고한다(`vault login`이 남긴 토큰 파일 — 지울지 · 회전할지는 사용자 판단).
+
+## 첫 apply 기록(2026-12-24)
+
+T099 보정 2026-12-24 — 운영자 창(13:0x–14:3x KST · 값 · 토큰 · webhook은 어디에도 적지 않는다). 시드 블록 기록은 [bootstrap.md §4 T099 기록 칸](../../docs/runbooks/bootstrap.md#t099--grafana-iac-자격-kv-시드kvplatformgrafana-cloudiac--alerting)이다.
+
+- 차례와 결과: 「Vault deny 선행 블록」 V1–V6(update 1 · 되읽기 deny 둘 각 1번 · 확인 plan `No changes.`) → kv 시드 R → W → R(`w1gx=PASS iac=seeded(v1) alerting=seeded(v1) readback=match` · 같은 판 R) → 알림 정책 사전 확인(기본 정책 하나 · 중첩 0 · Time intervals 0 · contact point는 기본 `empty`와 손으로 만든 미사용 둘 — 위 「알림 정책 사전 확인」 보정) → plan `Plan: 8 to add, 0 to change, 0 to destroy.`(contact point 두 블록 가림 · `alert_email=contact@joshuatech.dev`) → apply.
+- 첫 apply는 절반만 됐다: 폴더 · mute timing · 대시보드 셋 · 규칙 그룹(13)은 만들어졌고 contact point가 `400 … not members of this organization`으로 실패해 알림 정책(그 contact point에 기댄다)도 만들어지지 않았다. 원인 = Free/Trial 등급의 이메일 수신자 제한(위 「운영자 준비물」 6). 사용자 결정 = `contact@joshuatech.dev`를 조직에 Viewer로 초대 · 수락 → 다시 plan `2 to add` → apply `2 added`.
+- 그 뒤 확인 plan이 `No changes.`가 아니었다: contact point `- discord` 둘 · `+ discord` 하나(가림). 스택 UI의 `jt-platform` 통합이 Discord 2 · Email 1이었다 — provisioning API는 통합마다 따로 만들므로, 첫 apply가 Discord 통합을 먼저 만든 뒤 이메일에서 실패해 그 Discord 하나가 상태 밖에 남았고 재적용이 또 하나를 만들었다. 검토한 plan `0 to add, 1 to change, 0 to destroy.` → apply → 확인 plan `No changes.` → UI 통합 Discord 1 · Email 1. **교훈**: 통합이 여럿인 contact point의 생성이 중간에서 실패하면 다시 apply한 뒤 확인 plan과 UI 통합 수를 반드시 본다(중복이면 같은 꼴의 차이로 드러나고 한 번 더 검토 · apply로 정리된다).
+- 시험 알림(「첫 apply 뒤 시험 알림」): 이메일(`contact@` → 전달 메일함) · Discord 둘 다 도착.
+- T096 회차 3(관측 검사 — Viewer 토큰 · 운영자): `18 passed, 1 failed, 1 skipped` — rules-1–3(규칙 13 · `runbook_url` 13 · 전부 정상 · 멈춤 없음) · mute-1(`k3s-upgrade-window`) PASS · 남은 FAIL = traces-1(앱 트레이스 — T098 G-PR3/4) · SKIP = sentry-1(T100).
+- 남은 것: 관리하지 않는 contact point 셋(`empty` — apply 뒤 미사용 · `joshua-email` — 개인 주소 · `joshuatech-discord`)의 정리는 사용자 결정 · 런북 링크는 모노레포 PR #2가 main에 병합될 때까지 404(UD-1 = A — 위 「런북 링크 확인」) · `data.vault_kv_secret_v2` deprecated 경고(provider가 `discord.url`의 write-only 변형을 내면 ephemeral로 — `data.tf` 머리).
 
 ## 라이브 실측(T096 인계)
 
