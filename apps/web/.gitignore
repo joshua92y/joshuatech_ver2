@@ -1,0 +1,4 @@
+# apps/web 생성물(T091 설계 C-6). .next/ · .open-next/ · .wrangler/ · .env* · .dev.vars는 루트 .gitignore가 맡는다.
+/src/generated/
+/next-env.d.ts
+*.tsbuildinfo

@@ -1,0 +1,45 @@
+name: joshuatech-authz-sp1
+model_file: ./model.fga
+tuples:
+  - user: user:alice
+    relation: owner
+    object: tenant:00000000-0000-4000-8000-00000000000a
+  - user: user:bob
+    relation: member
+    object: tenant:00000000-0000-4000-8000-00000000000a
+tests:
+  - name: owner-implies-member-and-tenant-isolation
+    check:
+      - user: user:alice
+        object: tenant:00000000-0000-4000-8000-00000000000a
+        assertions:
+          owner: true
+          member: true
+      - user: user:bob
+        object: tenant:00000000-0000-4000-8000-00000000000a
+        assertions:
+          owner: false
+          member: true
+      - user: user:carol
+        object: tenant:00000000-0000-4000-8000-00000000000a
+        assertions:
+          owner: false
+          member: false
+      - user: user:alice
+        object: tenant:00000000-0000-4000-8000-00000000000b
+        assertions:
+          owner: false
+          member: false
+      - user: user:bob
+        object: tenant:00000000-0000-4000-8000-00000000000b
+        assertions:
+          owner: false
+          member: false
+    list_objects:
+      - user: user:alice
+        type: tenant
+        assertions:
+          owner:
+            - tenant:00000000-0000-4000-8000-00000000000a
+          member:
+            - tenant:00000000-0000-4000-8000-00000000000a

@@ -1,0 +1,18 @@
+/*
+ * apps/web/src/design/components/Card.module.css — T091(D11 · D12): 카드. 값은 컴포넌트 토큰(--jt-comp-card-*)만 쓴다
+ * (날 색 · 크기 리터럴 0 — .claude/rules/web.md 「Design tokens」 · 단위 없는 0과 키워드는 허용). 시험: tests/tokens.test.ts tk-4–tk-6.
+ */
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--jt-comp-card-gap);
+  padding: var(--jt-comp-card-padding);
+  border: var(--jt-comp-card-border-width) solid var(--jt-comp-card-border-color);
+  border-radius: var(--jt-comp-card-radius);
+  background: var(--jt-comp-card-background);
+  color: var(--jt-comp-card-text);
+}
+
+.card > * {
+  margin: 0;
+}

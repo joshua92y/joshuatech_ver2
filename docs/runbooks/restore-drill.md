@@ -2,6 +2,16 @@
 
 > PostgreSQL `pg-main`(CNPG · 버킷 `joshuatech-backup`의 베이스 백업 + WAL)과 플랫폼 백업(Vault 스냅샷 · K3s 번들)의 **복구 런북**이다 — PITR = **클러스터 전체 복원(재해 복구 전용, 모든 pod DB가 함께 되돌아감)** · 단일 DB 복구 = **side Cluster로 PITR → 해당 DB만 `pg_dump` → 운영 클러스터 복원** · Vault 스냅샷 · K3s 번들은 **age 복호화 후 복원**(여기는 입구만 — 정본 `vault-unseal.md` §7 · `bootstrap.md` §7 · `rollback.md`). 작성 근거 = 과제 T058(설계 정본 `specs/003-platform-foundation/design/build-notes.md` 「T058」). **복원 실연은 SP-3**(SC-011 — 수용 위험은 `report.md`)이므로 절차는 소스 · 문서 판독으로 썼고, 미실측 지점은 「VD-n」(§10)으로 표시한다.
 
+**다섯 절 색인**(T114 — §번호는 다른 문서가 참조하므로 재정렬하지 않고, 다섯 절을 지금 위치로 잇는다):
+
+| 절 | 이 문서의 위치 |
+|---|---|
+| 목적 | [문서 목적·전제](#문서-목적전제) · 절마다 `**목적**:` 줄 |
+| 전제 | [문서 목적·전제](#문서-목적전제)(사람 · 자격 · 라이브 구성 · 창 · 자리표시자) · [§0 범위·절대 규칙](#0-범위절대-규칙) |
+| 절차 | [§1 복구 지점 확인](#1-복구-지점-확인--barman-cloud-backup-list--backup-cr--버킷) → [§2 시나리오 선택표](#2-시나리오-선택표) → [§3 전체 PITR](#3-절차-a--클러스터-전체-pitr재해-복구-전용) · [§4 단일 DB](#4-절차-b--단일-db-복구side-cluster-pitr--pg_dump--운영-복원) · [§5 Vault](#5-절차-c--vault-raft-스냅샷-vault-unsealmd-7) · [§6 K3s](#6-절차-d--k3s-번들age-복호화--복원----cluster-reset-금지) |
+| 검증 | [§7 검증 체크리스트](#7-검증-체크리스트) · 기록 [§9](#9-드릴실측-기록) |
+| 되돌리기 | [§8 되돌리기](#8-되돌리기) |
+
 ## 문서 목적·전제
 
 - **목적**: `pg-main`의 데이터가 사라지거나(노드 B 재이미지 · PVC 손실) 논리적으로 손상됐을 때 버킷의 베이스 백업 + WAL로 되살리는 절차(§3 · §4), 그 전에 복구 지점을 확인하는 절차(§1), Vault · K3s 백업의 복호화 입구(§5 · §6)를 사고 당일 이 문서 하나로 실행할 수 있게 한다.
@@ -48,7 +58,7 @@
 - **범위**:
   - **PITR = 클러스터 전체 복원(재해 복구 전용, 모든 pod DB가 함께 되돌아감)** — `pg-main` 안의 DB 전부(pod DB `identity_admin` · `dev_identity_admin` · 공유 DB `authentik` · `openfga` · 부트스트랩 DB `platform`)가 **같은 시점**으로 간다(FR-018 · FR-041). §3.
   - **단일 DB 복구 = side Cluster로 PITR → 해당 DB만 `pg_dump` → 운영 클러스터 복원**(`pg_restore`). 다른 DB는 그대로다. §4.
-  - **Vault 스냅샷 · K3s 번들은 age 복호화 후 복원** — 입구(버킷 → 무결성 → 복호화)와 포인터만 둔다. Vault = `vault-unseal.md` §7(§5) · K3s = `bootstrap.md` §7(T114 작성 예정) · `rollback.md`(T106 작성 예정)(§6).
+  - **Vault 스냅샷 · K3s 번들은 age 복호화 후 복원** — 입구(버킷 → 무결성 → 복호화)와 포인터만 둔다. Vault = `vault-unseal.md` §7(§5) · K3s = `rollback.md` 「K3s 롤백」(순서의 정본) · `bootstrap.md` §7(포인터)(§6).
   - 범위 밖: 복원 실연(SP-3 · SC-011) · Kafka 토픽과 Dragonfly 데이터(되돌리지 않는다 — 발산의 뜻은 §4-9) · 알림(T098).
 - **절대 규칙**:
   1. 복구는 **항상 새 Cluster 생성**이다 — CNPG에는 제자리(in-place) 복원이 없다(CNPG 1.30 문서 「Recovery」). 같은 이름으로 되살릴 때도 옛 객체를 지우고 다시 만든다(§3-1).
@@ -1073,7 +1083,9 @@ foreach ($p in @("$env:TEMP\vault-$bts.snap", "$env:TEMP\vault-$bts.snap.age", "
 
 ## §6 절차 D — K3s 번들(age 복호화 → 복원 · `--cluster-reset` 금지)
 
-K3s 번들은 **age 복호화 후 복원**한다(FR-041 · FR-047). 정본은 `bootstrap.md` §7 「K3s 번들 복원」(T114가 작성 — 지금은 자리표시자)과 `rollback.md`(T106이 작성 — 아직 없다)이고, 그때까지 이 절이 FR-041의 순서를 안내한다. **`k3s server --cluster-reset`은 실행 금지**다 — 이 클러스터는 SQLite(kine) 데이터스토어이고 그 명령은 embedded etcd 전용이라 실행하면 etcd로 비가역 전환된다(FR-041).
+K3s 번들은 **age 복호화 후 복원**한다(FR-041 · FR-047). 순서의 정본은 `rollback.md` 「K3s 롤백」(아래 보정 줄)이고 `bootstrap.md` §7 「K3s 번들 복원」은 그곳과 이 절을 가리키는 포인터다 — 이 절은 그 단계들의 명령 블록을 둔다. **`k3s server --cluster-reset`은 실행 금지**다 — 이 클러스터는 SQLite(kine) 데이터스토어이고 그 명령은 embedded etcd 전용이라 실행하면 etcd로 비가역 전환된다(FR-041).
+
+(T114 보정) 순서의 정본은 이제 [rollback.md 「K3s 롤백」](rollback.md#k3s-롤백)이다(핀 재설치 → 정지 → 복호화 → 복원 → 기동 → 노드 B 재조인 · 계획 다운타임) — 아래 ① · ② · ④–⑩은 그 단계의 명령 블록으로 쓰고, 실행 순서는 rollback.md를 따른다.
 
 - **목적**: 노드 A의 K3s 데이터스토어(`server/db/state.db`)와 서버 신원(`server/token` · `server/cred/` · `server/tls/`)을 번들 시점으로 되돌린다 — 노드 A 디스크 손실 · 데이터스토어 손상 · 롤백.
 - **전제**:
@@ -1098,10 +1110,11 @@ ssh ssh-a "sudo install -m 600 -o root -g root /home/ubuntu/k3s-$bts.tar /root/k
 #   server/… 로 시작하는 이름만 보인다(내용은 출력하지 않는다)
 ```
 
-**③ 같은 K3s 버전 핀 재설치**(노드 A가 새 디스크이거나 버전이 다를 때만 — 같으면 건너뛴다): `infra/bootstrap/k3s-server.sh`를 `K3S_VERSION=<번들 시점 버전>`으로 돌린다(스크립트가 설치 스크립트에 `INSTALL_K3S_VERSION`으로 넘긴다 — `bootstrap.md` §3 T035). 이 스크립트는 **다른 버전이 이미 설치돼 있으면 중단**한다(머리 주석) — 같은 노드의 다운그레이드 절차는 `rollback.md`(T106)가 정한다(미정). 번들 시점 버전이 채널보다 낮으면 다음 창(일요일 03:00 KST)에 SUC가 다시 올린다(`bootstrap.md` §6).
+**③ 같은 K3s 버전 핀 재설치**(노드 A가 새 디스크이거나 버전이 다를 때만 — 같으면 건너뛴다): `infra/bootstrap/k3s-server.sh`를 `K3S_VERSION=<번들 시점 버전>`으로 돌린다(스크립트가 설치 스크립트에 `INSTALL_K3S_VERSION`으로 넘긴다 — `bootstrap.md` §3 T035). 이 스크립트는 **다른 버전이 이미 설치돼 있으면 중단**한다(머리 주석) — 같은 노드의 다운그레이드는 [rollback.md 「K3s 롤백」](rollback.md#k3s-롤백) 1단계(검토한 설치 스크립트 사본을 `INSTALL_K3S_SKIP_START=true`로 직접 실행 — 라이브 미실측 VD-R1)다. 번들 시점 버전이 채널보다 낮으면 다음 창(일요일 03:00 KST)에 SUC가 다시 올린다(`bootstrap.md` §6).
 
-- 노드 A가 **새 디스크**면 먼저 `bootstrap.md` §2 host-prep → `k3s-server.sh` 머리 주석 절차 1–3(서버 토큰 파일 `/etc/rancher/k3s/token` root 0600 · 검토한 설치 스크립트 사본 `/tmp/install-k3s.sh` — `K3S_TOKEN_FILE` · `INSTALL_SCRIPT` 기본 경로 · `bootstrap.md` §3 T035 사전 준비) — 그 뒤 `sudo K3S_VERSION=<번들 시점 버전> bash k3s-server.sh`. fresh install이 만든 노드 A `agent/` 인증서와 복원한 `server/tls` CA의 불일치(agent 재등록 필요 여부)는 미확인 — T114(bootstrap §7) 인계.
+- 노드 A가 **새 디스크**면 먼저 `bootstrap.md` §2 host-prep → `k3s-server.sh` 머리 주석 절차 1–3(서버 토큰 파일 `/etc/rancher/k3s/token` root 0600 · 검토한 설치 스크립트 사본 `/tmp/install-k3s.sh` — `K3S_TOKEN_FILE` · `INSTALL_SCRIPT` 기본 경로 · `bootstrap.md` §3 T035 사전 준비) — 그 뒤 `sudo K3S_VERSION=<번들 시점 버전> bash k3s-server.sh`. fresh install이 만든 노드 A `agent/` 인증서와 복원한 `server/tls` CA의 불일치(agent 재등록 필요 여부)는 미확인 — `rollback.md` VD-R4(첫 실행 때 닫는다).
 - 단 절차 1의 토큰은 **새로 만들지 않는다** — 비밀번호 관리자의 원래 서버 토큰(짧은 형식 · T035)을 둔다. config의 `token-file`이 번들의 `server/token`과 같은 값이어야 복원한 데이터스토어를 쓸 수 있다(K3s 문서 「Backup and Restore」: 토큰이 데이터스토어 안의 기밀 데이터를 암호화하므로 같은 토큰 값이 아니면 스냅샷을 쓸 수 없다 · 라이브 미실측 — VD-15). ④–⑦이 `server/token`을 번들 값으로 덮어써도 config의 `token-file`은 그대로다.
+- **기존 디스크에서 마지막 K3s 토큰 회전보다 앞선 번들을 복원**하면 config `token-file`과 노드 B `token-file`이 이미 새 토큰이다 — [rollback.md 「K3s 롤백」](rollback.md#k3s-롤백) 「전제(K3s)」의 번들 · 토큰 짝대로 두 파일을 그 번들 시점의 서버 토큰으로 먼저 맞춘다(VD-15 · rollback VD-R5).
 
 **④–⑦ 정지 → 전개 → 잔재 제거 → 기동**(노드 A · 운영자 · 정지점) — `ssh ssh-a`로 들어가 아래 블록을 그대로 붙여 넣는다. `{ … }` 한 덩어리라 bash가 블록 전체를 읽은 뒤에 `read`가 입력을 기다린다 — `yes`를 직접 입력하기 전에는 아무것도 바뀌지 않는다. 정지가 확인되지 않으면 전개하지 않고, 앞 단계가 실패하면 뒤 단계로 가지 않는다.
 
@@ -1131,7 +1144,8 @@ ssh ssh-a "sudo install -m 600 -o root -g root /home/ubuntu/k3s-$bts.tar /root/k
 ```powershell
 # 확인(agent-view 가능 — 안 되면 운영자 admin kubeconfig)
 kubectl get nodes -L role -o wide
-#   ⑧ 두 노드 Ready · role platform/data · 같은 VERSION — 같은 server/token · server/tls/라 노드 B는 손대지 않아도 다시 붙는다
+#   ⑧ 두 노드 Ready · role platform/data · 같은 VERSION — 토큰 회전이 끼지 않은 경우 같은 server/token · server/tls/라 노드 B는 손대지 않아도 다시 붙는다
+#      (회전 전 번들이면 rollback.md 「전제(K3s)」의 번들 · 토큰 짝대로 노드 A config token-file과 노드 B token-file을 먼저 맞춘다 — VD-R5)
 kubectl -n argocd get applications -o 'custom-columns=N:.metadata.name,S:.status.sync.status,H:.status.health.status'
 #   ⑨ 전부 Synced Healthy — 재조정에 수 분(T048 재부팅 실측: 전부 Healthy 78초 · 전부 재조정 6분 9초)
 kubectl get clustersecretstore
@@ -1283,7 +1297,7 @@ kubectl --kubeconfig <admin kubeconfig> -n data exec pg-main-1 -c postgres -- pg
 | VD-12 | backup-list Job 실행 시간 · 출력 모양 · End Time 시간대 | barman 3.19.1 `cloud_backup_list.py` | **닫힘 2026-10-29**(3초 · console 5열 · UTC · 17행) |
 | VD-13 | 2-c hibernation 뒤 새 접두에 WAL 0인가 · Argo selfHeal이 kubectl로 단 `cnpg.io/hibernation` 어노테이션을 되돌리지 않는가(desired에 없는 live 키는 diff 대상이 아니다 — 라이브 미실측) · 그래도 `Expected empty archive`로 멈추면 다음 세대로 3–4단계 재실행 | plugin v0.14.0 `config.go` `NewFromCluster`(serverName은 호출 때의 Cluster spec) · CNPG v1.30.0 `pkg/reconciler/hibernation` | SP-3 |
 | VD-14 | 재이미지한 노드 B의 같은 이름 재조인 — `kube-system/<노드 B 이름>.node-password.k3s` Secret 삭제(1순위)로 충분한가 · Node 객체 삭제(2순위)가 필요한 경우 · 거부 문구(`Node password rejected, duplicate hostname`) | K3s 문서 「Architecture」 Node-password secrets(같은 비밀번호 요구 · Node 삭제 권고) · 거부 문구 `Node password rejected, duplicate hostname`은 k3s 서버 로그 메시지(소스) | SP-3(또는 첫 재이미지) |
-| VD-15 | 새 디스크 노드 A의 번들 복원 — config `token-file`에 원래 서버 토큰을 둬야 복원한 데이터스토어로 기동하는가(다른 토큰이면 기동 실패) · fresh install이 만든 노드 A `agent/` 인증서와 복원한 `server/tls` CA의 불일치(agent 재등록 필요 여부)는 미확인 — T114(bootstrap §7) 인계 | K3s 문서 「Backup and Restore」(토큰이 데이터스토어의 기밀 데이터를 암호화) · `k3s-server.sh` config `token-file` | SP-3 · T114 |
+| VD-15 | 새 디스크 노드 A의 번들 복원 — config `token-file`에 원래 서버 토큰을 둬야 복원한 데이터스토어로 기동하는가(다른 토큰이면 기동 실패) · fresh install이 만든 노드 A `agent/` 인증서와 복원한 `server/tls` CA의 불일치(agent 재등록 필요 여부)는 미확인 — `rollback.md` VD-R4로 넘겼다 · 회전 전 번들의 토큰 짝은 `rollback.md` 「전제(K3s)」 | K3s 문서 「Backup and Restore」(토큰이 데이터스토어의 기밀 데이터를 암호화) · `k3s-server.sh` config `token-file` | SP-3 · rollback.md VD-R4 |
 
 - **다음 단계**: 닫은 VD는 판정과 날짜를 이 표에 적고, 절차 문장을 실측에 맞게 고친다.
 
@@ -1296,9 +1310,9 @@ kubectl --kubeconfig <admin kubeconfig> -n data exec pg-main-1 -c postgres -- pg
 | `docs/runbooks/bootstrap.md` §2 | 노드 B 재이미지 선행 조건 · host-prep · 재조인 |
 | `docs/runbooks/bootstrap.md` §3 T048 · T053 | 백업 검증 13항목(`scripts/backup-verify.ps1`) · 첫 백업 · 오브젝트 배치 · WAL 유휴 특성 · 실행 기록의 정본(T058 기록도 §3) |
 | `docs/runbooks/bootstrap.md` §4 T056 「늦은 시드」 | 운영자 전체 수동 Sync 방법(4단계) |
-| `docs/runbooks/bootstrap.md` §6 · §7 | 업그레이드 창 · K3s 버전 이력 · 롤백 불가(SUC) / K3s 번들 복원 정본(T114 작성 예정) |
+| `docs/runbooks/bootstrap.md` §6 · §7 | 업그레이드 창 · K3s 버전 이력 · 롤백 불가(SUC) · 월간 점검 포인터 / K3s 번들 복원 포인터(정본은 `rollback.md` 「K3s 롤백」) |
 | `docs/runbooks/vault-unseal.md` §0 · §7 | 절대 규칙 · 창 A–D · 비밀이 새는 6곳 / Raft 스냅샷 복원 · 되돌리기 |
-| `docs/runbooks/rollback.md`(T106 예정) · `incident-response.md`(T114 예정) · `secret-rotation.md`(T084 예정) | K3s 롤백 · 사고 대응 · 복원 뒤 재투입 매트릭스 |
+| [rollback.md](rollback.md) · [incident-response.md](incident-response.md) · [secret-rotation.md](secret-rotation.md) | K3s 롤백 순서 · 비가역 변경 표 / 사고 대응 · 월간 점검 / 복원 뒤 재투입 매트릭스 |
 | gitops `platform/cnpg-cluster/README.md` §1 · §2 · §5 · §6 | 증상표 · 확인 명령 · 위험 · 되돌리기 순서 · T058 인계 |
 | gitops `platform/cnpg-databases/README.md` · `job-postsync-db-access.yaml` | Database · DatabaseRole · DROP 경로 · PostSync Job ⓪①②(CONNECT · 세션 기본값) |
 | gitops `clusters/oci-k3s/apps/platform-cnpg-cluster.yaml` | selfHeal · `ApplyOutOfSyncOnly` · retry(전체 PITR의 Argo 동작 근거) |

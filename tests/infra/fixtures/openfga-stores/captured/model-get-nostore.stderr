@@ -1,0 +1,2 @@
+Error: failed to get model  due to GET not found error for GetStore GET with body {"code":"store_id_not_found","message":"Store ID not found"}
+ with error code store_id_not_found error message: Store ID not found
