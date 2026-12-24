@@ -1486,6 +1486,18 @@ V(`v1-fga-observe.ps1`)는 컨트롤러가 agent-view kubeconfig로 실행한다
 - 서버를 긴급 정지해야 하면 운영자가 Argo 자동 동기화를 먼저 멈춘 뒤 `kubectl --kubeconfig $kc -n identity scale deploy openfga --replicas=0`을 실행한다(selfHeal이 켜져 있으면 1로 복원된다). 배포를 철회할 때는 GitOps 되돌리기 뒤 `prune: false`로 남은 리소스를 gitops `platform/openfga/README.md` §5 순서로 정리한다. DB `openfga`는 보존한다.
 - 운영자 블록이 끝나면 창 D를 닫는다. L5에서 마지막 쓰임이 끝난 창 C · C′는 Ctrl+C로 종료하고 [Vault 창 종료 체크리스트](vault-unseal.md)를 따른다.
 
+**T082 실행 기록(커밋 ③ · 값과 해시는 적지 않는다 · 상세 = build-notes 「## T082」 라이브 L1–L5 · L6 · L7)**
+
+| 단계 | 시각(KST) | 끝 줄 · 판정 |
+|---|---|---|
+| L1 | 12-11(W′1 · 시드) · 12-22 10:5x 재확인 | `r1fga pre=PASS preshared=present(43) owner=ok env=sentinel4`(12-22는 W′1 안 함) |
+| L2 | 2026-12-22 10:59 · 11:46 | 관문 ①–⑨ 충족 — 공개 권고 재읽기 새 것 0 · cosign v3.1.6 두 이미지 정확한 신원 PASS(서버 `release.yaml@refs/tags/v1.23.0` · operator `operator.yml@refs/heads/main` + 워크플로 SHA) · render-diff = `platform/openfga` +9 · `platform/policies` +1 · 스냅샷 11:44 · CNPG 수동 Backup 11:46 · 사용자 「머지」 → PR-1 #67 머지 11:47:29 |
+| L3 | 2026-12-22 11:56–11:57 | Argo 적용 머지 뒤 약 8분 · `v1fga deploy PASS` · `cluster.tests.ps1` 46/3/7(`np-set-4` · `4b` PASS · FAIL 셋 = OCI 세션 만료 — 환경) |
+| L4 | 2026-12-22 14:3x–15:1x | `s0fga pre=PASS plan=create:2,write:2` → `s1fga=PASS apply1 changes=4 apply2 changes=0 stores=jt-dev,jt-prod` → `s0fga post=PASS plan=create:0,write:0 stores=jt-dev,jt-prod` |
+| L5 | 2026-12-22 15:16–15:23 | `w2fga=PASS 4/4 readback=match store_id=2 preshared=2` → `r1fga post gate=PASS 7/7` → `v1fga post PASS`(W′2 뒤 3분 56초 · Reloader 롤아웃 넷) |
+| L6 | 2026-12-24 11:00–11:13 | PR-2 #70 CI 통과 · `production` 관문 승인 · 사용자 「머지」 → 머지 11:02:41 → Argo 적용 11:04–11:05 · 롤아웃 dev · prod · `v1fga exempt PASS` |
+| L7 | 2026-12-24 11:14 | `identity.tests.ps1` `6 passed, 12 failed, 4 skipped` — 머지 전 기준선과 같음 · fga-1–4 `[gate] … (T085)` |
+
 ## §4 Vault init·시크릿 시드
 
 **T044 실행 요약(2026-09-17 — 상세·시각·사고 기록은 §3 T044 절, 절차 정본은 `docs/runbooks/vault-unseal.md`)**: Vault 초기화 11:09:13 KST(재초기화 1회 포함 — 1차 init 산출물 유실 사고는 §3) · 감사 장치 `file/`(stdout) 11:11 KST · `infra/vault` apply 15(kv v2 `kv` · auth `kubernetes` · 정책 6 · role 6) · **US6 플레이스홀더 8경로** 투입 **11:19:26 KST**: `kv/dev/authentik/identity-admin` · `kv/prod/authentik/identity-admin`(client_id·client_secret·jwks_url·issuer·api_token) · `kv/dev/authentik/webhooks/identity-admin` · `kv/prod/authentik/webhooks/identity-admin`(secret) · `kv/dev/openfga/store_id` · `kv/prod/openfga/store_id`(store_id) · `kv/dev/openfga/preshared` · `kv/prod/openfga/preshared`(key) — 값은 전부 단일 sentinel **`PLACEHOLDER-T044-SENTINEL`**(credential 아님, 설계 D8′; `kv/{env}/authentik/web-bff`·`kv/{env}/access/web-bff`는 Workers 전용이라 제외). **불변식**: sentinel 잔존 0 = consumer 활성화 전제(게이트 1 = 런북 §4 블록 `vault kv get` × 8 → `PLACEHOLDER-` 0행, 실행은 T075·T081; 게이트 2 = django-pod 설정 검증기 fail-closed + T077 단언) · `kv/{env}/openfga/preshared`는 US6에서 `kv/platform/openfga/preshared`와 같은 값으로 교체하고 회전은 둘을 함께. (**T075 보정 2026-11-17** — 지금 불변식은 vault-unseal §US6(면제 셋 · 판정 밖 키 말고는 sentinel 0). 두 묶음은 다르다(리뷰 KA-13): **면제 셋**(`JT_PLACEHOLDER_EXEMPT` — sentinel 그대로가 기대값) = `authentik/identity-admin`의 `api_token` · `openfga/store_id`의 `store_id` · `openfga/preshared`의 `key` · **판정 밖**(소비 매핑 없음 — 면제 셋에 넣지 않는다 · T075 시점은 sentinel 그대로) = `authentik/identity-admin`의 `client_id` · `client_secret`. 게이트 1은 키 단위(§4 T075 O-3 — `gate=PASS n/n`) · `preshared` 교체는 US6이 아니라 T082.) **root 토큰 revoke 보류**(D4): T045 시드도 root로 하되 revoke하지 않는다 — revoke = T084 OIDC `admin` 실증 + `vault-break-glass` quorum 드릴 **뒤**(§0 토큰 표 ⑥ "부트스트랩 직후 revoke"는 이 결정으로 정정 대상, ADR 0011 예정). 실값 시드(T045)는 이하에 추가.

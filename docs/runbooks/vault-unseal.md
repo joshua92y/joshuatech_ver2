@@ -335,8 +335,9 @@ tofu -chdir=D:/code/joshuatech_ver2/infra/vault plan          # 기대: No chang
 
   | 확인 항목 | 시각 | 판정 끝 줄 |
   |---|---|---|
-  | W′2 네 경로 되읽기 | | |
-  | R′ `post` 교체 게이트 | | |
+  | W′2 네 경로 되읽기 | 2026-12-22 15:19 KST(`w2-written-at` 06:19:51Z) | `w2fga=PASS 4/4 readback=match store_id=2 preshared=2` |
+  | R′ `post` 교체 게이트 | 2026-12-22 15:2x KST | `r1fga post gate=PASS 7/7` |
+  | (L6) 면제 축소 뒤 기동 | 2026-12-24 11:13 KST(PR-2 #70 머지 02:02:41Z 뒤) | `v1fga exempt PASS` |
 
 - 실값 투입 형식(T075 보정 2026-11-17 — 이전 문구 「키당 1회 호출 또는 JSON stdin」): 비밀은 JSON stdin으로만 넣는다(`… | vault kv put "-cas=<n>" <path> -`). `key=-` 다중 사용 금지(stdin은 한 키만 받는다 → 나머지가 빈 값). 실값을 명령줄 리터럴로 적지 않는다. 비밀이 아닌 계약 값(`jwks_url` · `issuer`)만 `vault kv patch "-cas=<n>" <path> issuer=<값> jwks_url=<값>`을 허용한다. 일부 키만 바꿀 때는 `kv patch`를 쓴다(`kv put`은 경로를 통째로 바꾼다).
 - **게이트 1(운영자 — 실값 주입 뒤·consumer 활성화 전, 실행은 T075·T081)**: 토큰 = T084 뒤 OIDC admin, 그 전 root(e2e-reader 정책은 `kv/data/platform/authentik/e2e` · `kv/data/platform/access/tester-m2m` 두 줄뿐이라 8경로를 읽을 수 없다 — T076 보정 2026-11-20 · 이전 문구 「`kv/data/platform/authentik/e2e` 1줄이라」).
