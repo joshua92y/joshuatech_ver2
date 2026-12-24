@@ -150,15 +150,16 @@ SP-1 — JoshuaTech v2의 플랫폼 기반이다. 웹은 Cloudflare Workers(Next
 | T092 | BFF Route Handler 7 · gateway(PKCE · JWE 쿠키 · 폐기 확인 2 s · RFC 8693 교환 캐시 · 3 s 타임아웃 · RFC 9457) → T089 PASS(로컬 완결) | `77dadcf` · `262cebb` · `e623633` |
 | T093 · T094 · T095 | 미착수 | — |
 
-### US7 — 관측 · RAM(T096–T102 — 2/7 · 진행 중)
+### US7 — 관측 · RAM(T096–T102 — 4/7 · 진행 중)
 
 | 과제 | 결과 | 커밋 |
 |---|---|---|
 | T096 | `tests/platform/observability.tests.ps1`(시험 먼저) · VD-7 뒷부분 | `54b54f9` · `d789dd5` · 체크 `2072198` |
 | T097 | `ram-budget.tests.ps1` · `workers-usage.tests.ps1`(시험 먼저) | `f2a2585` · `8addab6` · 체크 `afcb870` |
 | T098(진행) | 계약 보정 r0–r3 · kv 시드 블록 + 라이브 시드(2026-12-16) · gitops G-PR1 · G-PR2(로컬 — PR-A 뒤 재기반) | `60c03f9` · `2e465e4` · `4b19ec7` · `b86fab0` · `ed95d0c` · `93631e5` |
-| T099(진행) | `infra/grafana`(provider ~> 4.45.0 · 대시보드 3 · 알림 13 · `runbook_url`) · 계약 보정 · README 절차 보정 — apply 전 | `121a97c` · `3f64b77` · `56b0f8e` |
-| T100 · T101 · T102 | 미착수 | — |
+| T099 | `infra/grafana`(provider ~> 4.45.0 · 대시보드 3 · 알림 13 · `runbook_url`) · 계약 보정 · README 절차 보정 · Vault deny 선행 · kv 시드 · 첫 apply(2026-12-24 — Free 등급 이메일 수신자 제한으로 contact@를 조직 Viewer로 초대 · Discord 통합 중복 정리) · 시험 알림 · T096 회차 3 `18/1/1` | `121a97c` · `3f64b77` · `56b0f8e` · `92c5faf` · `74e7822` · 체크 `a7746a2` |
+| T101 | RAM 실측(`-Measure` 3표본 — A 최대 6.99 · B 3.25 GiB · 완화 0 · `ram-report.md`) · OCI 당월 Compute 0 SGD · 예산 · 규칙 4 · Workers 주간 검사 첫 운영자 실행 PASS(wu-2 쿼리를 `-Introspect` 실측 스키마로 두 번 고침 · 모르는 인자 fail closed) · Notifications Free 플랜 없음 · 런북 ram-budget · incident-response 보정 | T101 tick 커밋(build-notes 「T101 실측 · tick」) |
+| T100 · T102 | 미착수(T100 진행 중 — (B)까지 커밋) | — |
 
 ### US8 — v1 정리 · 도메인 전환(T103–T107 — 1/5 · 진행 중)
 
@@ -269,7 +270,7 @@ SP-1 — JoshuaTech v2의 플랫폼 기반이다. 웹은 Cloudflare Workers(Next
 | VD-6 lifecycle 이전 버전 삭제 정책 | T010 | 〔미확정 — 관찰 중〕 ≈ 2026-11-02 이후 두 백업 버킷의 이전 버전 감소를 봤고, 정책 문장을 뗀 뒤 다시 관찰해야 A/B가 갈린다 | build-notes 머리 |
 | VD-7 앞부분 차트 4.5.1 존재 | T098 | 착수 판단 옵션 A(4.5.1 존재 · 4.5.0 핀 유지 · 판 올림은 Renovate PR로만) — 〔결과 줄 = T098 tick 때〕 | 2026-12-14 학습 로그 |
 | VD-7 뒷부분 Viewer 서비스 계정 석 | T096 | **옵션 A** — 사용자 석(0/3)을 쓰지 않음 | 2026-12-16 · `2072198` |
-| VD-8 Workers 한도 초과 fail 모드 | T101(관찰만) | 〔발생 시 기록 — T101〕 | — |
+| VD-8 Workers 한도 초과 fail 모드 | T101(관찰만) | 미발생(관찰 계속) — 지난 7일 Workers 0건(전환 전) · 요청 수 Notifications는 Free 플랜에 없음 → 감시 = 주간 `workers-usage` 검사. 실제로 넘으면 그때 관측된 동작(429 · 1027)을 여기 적는다 | 2026-12-24 · T101 |
 | VD-9 Reloader scoped 모드 | T046 | **기본 가정 확정** — ClusterRole 0 · 롤아웃 1회 · Argo Synced 유지 · 옵션 B(전역 감시) 쓰지 않음 | 2026-09-28 · `7fa802f` |
 
 ### Success Criteria
@@ -280,11 +281,11 @@ SP-1 — JoshuaTech v2의 플랫폼 기반이다. 웹은 Cloudflare Workers(Next
 | SC-002 | dev · prod 체인 브라우저 E2E · BFF → pod 왕복 p95 ≤ 300 ms | 〔미측정 — T085(dev) · T095(prod · p95)〕 | BFF는 로컬 완결(T092) |
 | SC-003 | 로그아웃 · 세션 삭제 뒤 2 s 안에 401 | 〔미측정 — T085(prod 체인 3경로)〕 | 시험 T079 작성 · 빨강 확인 |
 | SC-004 | 생성 pod 내장 시험 100% · RLS 0행 · outbox → Kafka 5 s | PASS(T076) — 「5 s」는 대리 측정 | 949 · 165 passed · RLS 15/15 · outbox 16/16 · relay 대리 측정 2.26 s(편차 9 — 「5 s」를 직접 재는 시험 없음) |
-| SC-005 | 노드 A ≤ 9 GiB · B ≤ 8 GiB(10분 평균 × 3) | 〔미측정 — T101〕 | 아래 RAM 표 |
+| SC-005 | 노드 A ≤ 9 GiB · B ≤ 8 GiB(10분 평균 × 3) | PASS(T101 · 2026-12-24) | 아래 RAM 표 — A 최대 6.99 · B 최대 3.25 GiB · 완화 0 |
 | SC-006 | 두 저장소 gitleaks 0 · gitops 매니페스트 시크릿 값 0 | 부분 — 최종 확인 〔미측정 — T116〕 | 모노레포 CI 전체 이력 gitleaks 누출 0(T049) · gitops validate 안 gitleaks · 추적 YAML Secret 0(ExternalSecret만) |
 | SC-007 | 번들 gzip ≤ 2.5 MiB · Worker CPU p95 ≤ 10 ms · Error 1102 0 · 일 요청 수 · 노트 2편 | 〔미측정 — T093 · T095〕 | 로컬 site에서 노트 목록 확인(T092) |
 | SC-008 | ADR 9 MADR · 링크 · rules 5 경로 스코프 · 경계 6 | PASS(T030 · T113) | adr-madr 64/0 · agent-layer 72/0(지금 79/0 — e2e 규칙 추가) · ADR 0011 추가 |
-| SC-009 | 첫 청구월 Compute ≤ 3 SGD · 예산 35 SGD · 알림 4 | 부분 — 예산 · 알림 PASS · 비용 〔미측정 — T101〕 | T097 라이브(2026-12-14): 예산 35 SGD MONTHLY ACTIVE · 규칙 4(ACTUAL 10/50/100 · FORECAST 100) |
+| SC-009 | 첫 청구월 Compute ≤ 3 SGD · 예산 35 SGD · 알림 4 | PASS(T101 · 2026-12-24 당월 누계) — 첫 청구월 확정치는 월말 뒤 | T101 러너(2026-12-24 · `svc-verify`): 당월 Compute 0 SGD(서비스 5행 · 2026-12-01..2027-01-01) · 예산 35 MONTHLY ACTIVE · 규칙 4(ACTUAL 10/50/100 · FORECAST 100) · T097(2026-12-14)과 같음 |
 | SC-010 | dev bump → sync · prod 승격 · revert 각 ≤ 5분 | 〔미측정 — T115〕 | 참고: dev bump PR 생성 → 자동 머지 93 s(T074 — sync 시간 아님) |
 | SC-011 | CNPG 베이스 백업 + WAL · `.age` K3s · Vault 스냅샷 · restore-drill 런북 | PASS(존재 · 런북) — 복원 실연은 SP-3(수용 위험) | T059 백업 · WAL · T049 · T076 backup-1–3 PASS · T058 런북 · T048 무결성 13항목 |
 | SC-012 | 워크플로 4개 dispatch 전용 · OCID 2 불변 · apex → Workers · Render · Fly 0 | 부분 — 앞 둘 PASS(T103 라이브) · 나머지 〔미측정 — T094 · T105 · T107〕 | cutover 8/6/9 |
@@ -295,30 +296,38 @@ SP-1 — JoshuaTech v2의 플랫폼 기반이다. 웹은 Cloudflare Workers(Next
 
 | 노드 | 예산 | plan A14 추정 | 1회 | 2회 | 3회 | 평균 | requests 합계 | 판정 |
 |---|---|---|---|---|---|---|---|---|
-| A(`role=platform`) | ≤ 9 GiB | ≈ 8.6 GiB | 〔미측정 — T101〕 | 〔미측정 — T101〕 | 〔미측정 — T101〕 | 〔미측정 — T101〕 | 〔미측정 — T101〕 | 〔미측정 — T101〕 |
-| B(`role=data`) | ≤ 8 GiB | ≈ 3.6 GiB | 〔미측정 — T101〕 | 〔미측정 — T101〕 | 〔미측정 — T101〕 | 〔미측정 — T101〕 | 〔미측정 — T101〕 | 〔미측정 — T101〕 |
+| A(`role=platform`) | ≤ 9 GiB | ≈ 8.6 GiB | 6.99 | 6.89 | 6.85 | 6.91(최대 6.99) | 5.74 | PASS |
+| B(`role=data`) | ≤ 8 GiB | ≈ 3.6 GiB | 3.18 | 3.17 | 3.25 | 3.20(최대 3.25) | 3.95(사이드카 0.13 별도) | PASS |
 
-| 구성요소(상위 pod) | 노드 | requests | 실측 |
+T101 측정(2026-12-24 05:39:12Z · 05:49:12Z · 05:59:12Z — 간격 600 s · `ram-budget.tests.ps1 -Measure` `13 passed, 0 failed, 3 skipped` · 원표 `ram-report.md`). 조건: 플랫폼 전부(T098 수집기 · T082 OpenFGA · T080 Authentik G1 포함 · ES 제외) + identity-admin dev · prod · 배포 · 백업 잡 없음(14:39–14:59 KST). 센 pod 44 · memory request 없는 컨테이너 4(0으로 셈) · 스케줄되지 않은 pod 0. requests 합계는 노드 A가 plan 추정보다 2.9 GiB 적고(앱 pod 대부분이 아직 dev · prod 하나씩) 노드 B가 0.35 GiB 많다(실사용은 예산 안).
+
+| 구성요소(상위 pod) | 노드 | requests | 실측(3회 최대) |
 |---|---|---|---|
-| 〔미측정 — T101 · `ram-report.md` pod 표 병합〕 | | | |
+| `data/jt-kafka-combined-0` | A | 1.50 | 1.16 |
+| `data/jt-kafka-entity-operator` | A | 0.50 | 0.46 |
+| `argocd/argocd-application-controller-0` | B | 0.25 | 0.42 |
+| `vault/vault-0` | A | 0.25 | 0.40 |
+| `identity/authentik-server` | A | 0.50 | 0.38 |
 
-- 초과 시 완화안(Argo core 전환 · Alloy 축소 · dev quota 축소 · Redpanda 검토): 〔해당 여부 — T101〕.
+- 배치 단언: cert-manager 3 · CNPG operator · barman-cloud plugin 모두 노드 B(`role=data` nodeSelector) — PASS.
+- 초과 시 완화안(Argo core 전환 · Alloy 축소 · dev quota 축소 · Redpanda 검토): **해당 없음**(3회 모두 예산 이하 · 여유 A 2.0 GiB · B 4.7 GiB) — 적용 0 · 재측정 불필요. 남은 T080 PR-D · C · B와 SP-2 pod가 들어오면 다시 잰다(`docs/runbooks/ram-budget.md` 「측정」).
+- 관찰: `argocd-application-controller`가 requests(0.25)보다 많이 쓴다(0.42) — limit 안이며 노드 B 여유가 크다. 후속 판단 자리는 T116이 아니라 다음 RAM 재측정이다.
 - 참고(SC-005 판정 아님): 2026-12-14 T097 러너 실행 관찰 — 노드 A 5.51 GiB · B 2.96 GiB · requests A 4.08 GiB · B 3.67 GiB · 상위 pod = Kafka combined 1.17 GiB. 그때 Authentik · OpenFGA · 수집기는 배포 전이라 측정 조건을 채우지 않는다.
 
 ### 비용 · 웹 · 신원 실측 자리
 
 | 항목 | 기준 | 값 | 소유 |
 |---|---|---|---|
-| 월 Compute 비용(SC-009) | ≤ 3 SGD | 〔미측정 — T101〕(참고: 2026-12-14 당월 누계 0 SGD — T097 러너 1회) | T101 |
-| `grafanacloud_instance_active_series` | < 8000 | 〔미측정 — T101 · T102〕 | T101 |
+| 월 Compute 비용(SC-009) | ≤ 3 SGD | **0 SGD**(2026-12-24 당월 누계 · `oci-1` PASS — 2026-12-14도 0) | T101 |
+| `grafanacloud_instance_active_series` | < 8000 | **3388**(2026-12-23 T096 재실행 usage-1 · 수집기 배포 다음 날) · 2026-12-24 T096 회차 3 usage-1 PASS(값은 옮기지 않음) — T102가 다시 잰다 | T101 · T102 |
 | 웹 서버 번들 gzip(SC-007) | ≤ 2,621,440 B | 〔미측정 — T093 bundle-budget · T095〕(참고: 2026-12-02 T092 로컬 Linux 컨테이너 dry-run 1,088,132 B = 41.51 %) | T093 · T095 |
 | Worker CPU p95 · Error 1102 · 일 요청 수(SC-007) | ≤ 10 ms · 0 · Free 100k/일 대비 | 〔미측정 — T095〕 | T095 |
 | BFF → identity-admin 왕복 p95(SC-002) | ≤ 300 ms(`upstream_ms` 100회 · 간격 ≥ 200 ms) | 〔미측정 — T095〕 | T095 |
 | 폐기 반영 시간(SC-003) | ≤ 2 s(로그아웃 · 관리자 · Authentik 세션 삭제) | 〔미측정 — T085〕 | T085 |
 | Dragonfly 비정상 종료 뒤 폐기 재적용 | ≤ 30 s | 〔미측정 — T085〕 | T085 |
 | 승격 · 롤백 시간(SC-010) | 각 ≤ 5분 · `wrangler rollback` 1회 | 〔미측정 — T115〕 | T115 |
-| Workers usage 주간 검사 첫 실행 · Notifications | 운영자 실행 확인 | 〔미측정 — T101〕 | T101 |
-| Image Transformations 월 | < 5,000 | 〔미측정 — T101〕 | T101 |
+| Workers usage 주간 검사 첫 실행 · Notifications | 운영자 실행 확인 | **첫 실행 2026-12-24 `2 passed, 0 failed, 0 skipped`** — `report: \| 2026-12-24 07:02 UTC \| Workers max/day 0 (-), today 0 \| Image Transformations MTD 0 \| wu-1 PASS, wu-2 PASS \|`(Worker는 T094 전환 전이라 0건). 같은 날 앞선 두 실행은 wu-2 쿼리 FAIL(`datetime_geq` 거부 → `units` 필드 없음) — `-Introspect` 모드를 더해 실제 스키마(필터 `date_*: Date` · 결과 `transformations`)로 고쳤다. Notifications 「Workers usage」(요청 수 임계) = **Free 플랜에 없음**(운영자 확인) → 감시 수단은 주간 검사뿐 | T101 |
+| Image Transformations 월 | < 5,000 | **0**(2026-12-01..2026-12-24 · 일별 고유 수의 합 = 월 고유 수의 상한) | T101 |
 
 ### 사고와 교훈(초안 — 학습 노트 소재)
 

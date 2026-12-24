@@ -10,19 +10,27 @@
 #     curl은 -q(.curlrc 무시) · --proto =https · 리다이렉트 미추적 · 프록시/TLS 신뢰/키 기록 환경 변수(이름 끝 _PROXY · SSLKEYLOGFILE ·
 #     CURL_CA_BUNDLE · SSL_CERT_FILE · SSL_CERT_DIR)를 자식 환경에서 뺀다(이름만 note 줄에 적는다).
 #   - wu-1: 지난 7일(UTC, 오늘 포함)의 날짜별 Workers 요청 수 < 100,000(같은 날짜의 행은 더한다 · 경계 100,000 = FAIL).
-#     wu-2: 당월 Image Transformations 고유 변환 수 < 5,000(행 합 · 경계 5,000 = FAIL).
+#     wu-2: 당월 Image Transformations 고유 변환 수 < 5,000(행의 `transformations` 합 · 경계 5,000 = FAIL). 필터는 날짜(date_geq = 당월 1일 ·
+#     date_leq = 오늘, 'YYYY-MM-DD' · 변수 형식 `Date`) — 2026-12-24 운영자 실행: datetime_geq 거부(unknown arg) → -Introspect로 filter 입력
+#     필드(Date)와 결과 필드(date · transformations)를 확인했고 `units`는 거부됐다(unknown field). 옛 datetime 꼴 · `units`가 이미지 쿼리에 남지 않는다.
+#     wu-2 detail의 창은 실제 날짜('YYYY-MM-01..YYYY-MM-DD')다. transformations가 음이 아닌 정수가 아닌 행은 FAIL이다.
 #   - GraphQL 오류 · HTTP ≠ 200 · JSON 아님 · 계정 0/2개 · 데이터셋 없음 · 데이터셋 값 null(빈 목록만 0건 — 리뷰 F6) · 읽을 수 없는 행은
 #     FAIL(fail closed). 임시 파일 잔존 0.
+#   - 모르는 인자(오타 스위치 '-Introspct' 등)는 오류 한 줄(인자 이름만 — 값은 개수만) · curl 호출 0 · exit 1(fail closed — 리뷰 nit).
+#   - -Introspect(운영자 1회용 읽기 전용 모드): 인트로스펙션 쿼리(__schema · __type)만 보낸다 — 데이터 쿼리 0 · 계정 id · 변수 없음.
+#     출력은 모두 'schema '로 시작하는 줄(스키마 이름만 — 데이터 행 · PASS/FAIL 줄 · 빈 줄 없음), 성공 exit 0 · 실패(토큰 없음 · GraphQL 오류 ·
+#     필드 없음 · GraphQL 이름이 아닌 형식 이름) exit 1. 같은 curl 경로(stdin 토큰 · -q · https만 · 리다이렉트 없음 · 프록시/TLS 변수 제외)를 쓴다.
+#     토큰을 되풀이하는 GraphQL 오류는 <token>으로 가리고, 프록시 변수가 있으면 첫 줄이 이름만 적은 'schema note:' 줄이다(리뷰 nit — W17 · W18).
 #
 # 방식 1 — E2E 케이스(W*): 케이스마다 임시 픽스처(%TEMP%/wutest-<guid>)에 하네스 사본(repo/tests/platform/workers-usage.tests.ps1) ·
-#   가짜 curl(bin/curl.cmd 심 → bin/fake-curl.ps1 · 응답 curl-resp/<workers|images>.{exit,code,body,err} · 판 curl-version.txt ·
+#   가짜 curl(bin/curl.cmd 심 → bin/fake-curl.ps1 · 응답 curl-resp/<workers|images|Intro*>.{exit,code,body,err} · 판 curl-version.txt ·
 #   기대 토큰 expected-token.txt · 기록 curl-calls.log)를 만들고 사본을 자식 pwsh로 실행한다. 자식 PATH = 픽스처 bin + 지금 PATH에서
 #   kubectl.* · oci.* · curl.* 파일이 있는 디렉터리를 뺀 나머지 — 실제 curl · 네트워크에 닿지 않는다(실행마다 첫 curl이 심인지 확인).
 #   자식의 HOME · USERPROFILE · APPDATA · LOCALAPPDATA는 픽스처 home/이다(운영자의 실제 홈 · ~/.cloudflared · ~/.curlrc에 닿지 않는다).
 # 방식 2 — 함수 케이스(WF*): 하네스 파일을 AST로 읽어 최상위 함수만 동적 모듈에 넣고 순수 함수를 표로 시험한다.
 #
 # 환경 변수: WORKERS_USAGE_HARNESS_SCRIPT(변이 시험 — 요약 줄에 ' (script override: …)') · WORKERS_USAGE_HARNESS_TESTS_ONLY(쉼표 목록 — ' (filtered: …)').
-# 실행 시간: E2E 케이스 하나에 가짜 curl 0–3번 → 케이스당 약 2–5초, 전체 약 1분.
+# 실행 시간: E2E 케이스 하나에 가짜 curl 0–6번(-Introspect 케이스가 6번) → 케이스당 약 2–8초, 전체 약 1–1.5분(메모리가 빠듯하면 더 걸린다).
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
@@ -64,7 +72,7 @@ function Test-Case([string]$id, [string]$title, [scriptblock]$body) {
 # ---------- 가짜 curl(픽스처 bin/fake-curl.ps1) — 실제 네트워크에 닿지 않는다 ----------
 $fakeCurl = @'
 # 가짜 curl(tests/scripts/workers-usage-tests.tests.ps1이 픽스처 bin/에 쓴다).
-# --version: ..\curl-version.txt를 낸다. POST: --data-binary @<파일>의 본문으로 key(workers | images)를 정하고 ..\curl-resp\<key>.{exit,code,body,err}로
+# --version: ..\curl-version.txt를 낸다. POST: --data-binary @<파일>의 본문으로 key(인트로스펙션 연산 이름 Intro* | workers | images)를 정하고 ..\curl-resp\<key>.{exit,code,body,err}로
 # 답한다(-o 파일에 본문, -w @<형식 파일>의 %{http_code}를 코드로 바꿔 stdout). stdin(-H @-)의 Authorization 줄은 ..\expected-token.txt와 대조만 하고
 # 값은 기록하지 않는다. 기록: ..\curl-calls.log(줄 = kind TAB auth TAB ctype TAB 보인 환경 변수 TAB 인자들(0x1F) TAB 본문)
 $ErrorActionPreference = 'Stop'
@@ -114,7 +122,9 @@ if ($argv -contains '--version') {
 $bodyArg = After $argv '--data-binary'; $outArg = After $argv '-o'; $fmtArg = After $argv '-w'
 $body = ''
 if ($null -ne $bodyArg -and $bodyArg.StartsWith('@', [StringComparison]::Ordinal)) { $body = [IO.File]::ReadAllText($bodyArg.Substring(1), $utf8) }
-$kind = if ($body.Contains('workersInvocationsAdaptive')) { 'workers' } elseif ($body.Contains('imagesUniqueTransformations')) { 'images' } else { 'unknown' }
+# 인트로스펙션 연산(query Intro<이름>)을 먼저 가른다 — 데이터 쿼리로 잘못 분류되지 않게
+$im = [regex]::Match($body, 'query (Intro[A-Za-z]+)')
+$kind = if ($im.Success) { $im.Groups[1].Value } elseif ($body.Contains('workersInvocationsAdaptive')) { 'workers' } elseif ($body.Contains('imagesUniqueTransformations')) { 'images' } else { 'unknown' }
 $expected = [IO.File]::ReadAllText([IO.Path]::Combine($root, 'expected-token.txt'), $utf8)
 $lines = @(($stdin -replace "`r", '') -split "`n")
 $auth = 'absent'
@@ -167,15 +177,18 @@ function Get-Window([DateTime]$now) {
     $today = [DateTime]::new($now.Year, $now.Month, $now.Day, 0, 0, 0, [DateTimeKind]::Utc)
     $dates = @(for ($i = 6; $i -ge 0; $i--) { $today.AddDays(-$i).ToString('yyyy-MM-dd', $ci) })
     $m = [DateTime]::new($now.Year, $now.Month, 1, 0, 0, 0, [DateTimeKind]::Utc)
-    return @{ dates = $dates; label = "$($dates[0])..$($dates[6])"; since = $today.AddDays(-6).ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", $ci); month = $m.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", $ci) }
+    # monthDate · today = wu-2 날짜 필터 값(date_geq · date_leq — 'YYYY-MM-DD')
+    return @{ dates = $dates; label = "$($dates[0])..$($dates[6])"; since = $today.AddDays(-6).ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", $ci); month = $m.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", $ci)
+        monthDate = $m.ToString('yyyy-MM-dd', $ci); today = $today.ToString('yyyy-MM-dd', $ci) }
 }
 # Workers 행 = @(날짜 인덱스 0..6, 요청 수) — 인덱스 6 = 오늘
 function New-WorkersBody([object[]]$rows, $w) {
     $items = @(foreach ($r in $rows) { [ordered]@{ sum = [ordered]@{ requests = $r[1] }; dimensions = [ordered]@{ date = $w.dates[[int]$r[0]] } } })
     return (Json ([ordered]@{ data = [ordered]@{ viewer = [ordered]@{ accounts = @([ordered]@{ workersInvocationsAdaptive = $items }) } }; errors = $null }))
 }
-function New-ImagesBody([object[]]$units) {
-    $items = @(foreach ($u in $units) { [ordered]@{ units = $u } })
+function New-ImagesBody([object[]]$counts) {
+    # 결과 필드 = transformations(2026-12-24 -Introspect: AccountImagesUniqueTransformations.transformations: uint64!)
+    $items = @(foreach ($u in $counts) { [ordered]@{ transformations = $u } })
     return (Json ([ordered]@{ data = [ordered]@{ viewer = [ordered]@{ accounts = @([ordered]@{ imagesUniqueTransformations = $items }) } }; errors = $null }))
 }
 # 좋은 주: 날짜별 1200 · 1000+500 · 900 · 2100 · 1800 · 1300 · 400(오늘) → 최대 2100(인덱스 3), 행 8개
@@ -186,6 +199,66 @@ function New-Responses($w) {
         images  = @{ exit = 0; code = '200'; body = (New-ImagesBody @(7, 5)); err = '' }
     }
 }
+# 인트로스펙션 형식 참조: TyN = 이름 있는 형식(kind · name) · TyW = 감싼 형식(NON_NULL | LIST)
+function TyN([string]$kind, [string]$name) { return [ordered]@{ kind = $kind; name = $name; ofType = $null } }
+function TyW([string]$kind, $inner) { return [ordered]@{ kind = $kind; name = $null; ofType = $inner } }
+function IntroOk($o) { return @{ exit = 0; code = '200'; body = (Json $o); err = '' } }
+$imgFilter = 'AccountImagesUniqueTransformationsFilter_InputObject'
+$imgResult = 'AccountImagesUniqueTransformations'
+$imgDims = 'AccountImagesUniqueTransformationsDimensions'
+$imgSum = 'AccountImagesUniqueTransformationsSum'
+# 인트로스펙션 5단계 응답(Query → viewer → account → 필터 · 결과 형식 → 한 단계 아래 형식). 데이터 응답(workers · images)도 둔다 —
+# -Introspect가 데이터 쿼리를 보내면 기록에 workers/images 종류가 남아 단언이 잡는다.
+function New-IntroResponses($w) {
+    $resp = New-Responses $w
+    $resp['IntroQueryType'] = IntroOk ([ordered]@{ data = [ordered]@{ __schema = [ordered]@{ queryType = [ordered]@{ name = 'Query'; fields = @(
+                        [ordered]@{ name = 'cost'; type = (TyN 'SCALAR' 'Float') },
+                        [ordered]@{ name = 'viewer'; type = (TyN 'OBJECT' 'viewer') }) } } } })
+    $resp['IntroViewer'] = IntroOk ([ordered]@{ data = [ordered]@{ __type = [ordered]@{ name = 'viewer'; kind = 'OBJECT'; fields = @(
+                    [ordered]@{ name = 'budget'; type = (TyN 'SCALAR' 'uint64') },
+                    [ordered]@{ name = 'accounts'; type = (TyW 'NON_NULL' (TyW 'LIST' (TyW 'NON_NULL' (TyN 'OBJECT' 'account')))) }) } } })
+    $resp['IntroAccount'] = IntroOk ([ordered]@{ data = [ordered]@{ __type = [ordered]@{ name = 'account'; kind = 'OBJECT'; fields = @(
+                    [ordered]@{ name = 'workersInvocationsAdaptive'; args = @([ordered]@{ name = 'limit'; type = (TyW 'NON_NULL' (TyN 'SCALAR' 'uint64')) }); type = (TyW 'LIST' (TyN 'OBJECT' 'AccountWorkersInvocationsAdaptive')) },
+                    [ordered]@{ name = 'imagesUniqueTransformations'; args = @(
+                            [ordered]@{ name = 'filter'; type = (TyW 'NON_NULL' (TyN 'INPUT_OBJECT' $imgFilter)) },
+                            [ordered]@{ name = 'limit'; type = (TyW 'NON_NULL' (TyN 'SCALAR' 'uint64')) },
+                            [ordered]@{ name = 'orderBy'; type = (TyW 'LIST' (TyW 'NON_NULL' (TyN 'ENUM' 'AccountImagesUniqueTransformationsOrderBy'))) })
+                        type = (TyW 'NON_NULL' (TyW 'LIST' (TyW 'NON_NULL' (TyN 'OBJECT' $imgResult))))
+                    },
+                    [ordered]@{ name = 'imagesRequestsAdaptiveGroups'; args = @(); type = (TyW 'LIST' (TyN 'OBJECT' 'AccountImagesRequestsAdaptiveGroups')) }) } } })
+    $resp['IntroDataset'] = IntroOk ([ordered]@{ data = [ordered]@{
+                filterType = [ordered]@{ name = $imgFilter; kind = 'INPUT_OBJECT'; inputFields = @(
+                        [ordered]@{ name = 'date_geq'; type = (TyN 'SCALAR' 'Date') },
+                        [ordered]@{ name = 'date_leq'; type = (TyN 'SCALAR' 'Date') },
+                        [ordered]@{ name = 'AND'; type = (TyW 'LIST' (TyW 'NON_NULL' (TyN 'INPUT_OBJECT' $imgFilter))) }) }
+                resultType = [ordered]@{ name = $imgResult; kind = 'OBJECT'; fields = @(
+                        [ordered]@{ name = 'units'; type = (TyW 'NON_NULL' (TyN 'SCALAR' 'uint64')) },
+                        [ordered]@{ name = 'dimensions'; type = (TyN 'OBJECT' $imgDims) },
+                        [ordered]@{ name = 'sum'; type = (TyN 'OBJECT' $imgSum) }) }
+            } })
+    $resp['IntroNested'] = IntroOk ([ordered]@{ data = [ordered]@{
+                n0 = [ordered]@{ name = $imgDims; kind = 'OBJECT'; fields = @([ordered]@{ name = 'date'; type = (TyN 'SCALAR' 'Date') }) }
+                n1 = [ordered]@{ name = $imgSum; kind = 'OBJECT'; fields = @([ordered]@{ name = 'units'; type = (TyN 'SCALAR' 'uint64') }) }
+            } })
+    return $resp
+}
+$introLines = @(
+    'schema path: Query.viewer -> viewer.accounts -> account',
+    'schema image-fields: account has imagesRequestsAdaptiveGroups, imagesUniqueTransformations',
+    "schema field: account.imagesUniqueTransformations: [$imgResult!]! (OBJECT)",
+    "schema arg: imagesUniqueTransformations(filter: $imgFilter!) (INPUT_OBJECT)",
+    'schema arg: imagesUniqueTransformations(limit: uint64!) (SCALAR)',
+    'schema arg: imagesUniqueTransformations(orderBy: [AccountImagesUniqueTransformationsOrderBy!]) (ENUM)',
+    "schema filter-input: $imgFilter.date_geq: Date (SCALAR)",
+    "schema filter-input: $imgFilter.date_leq: Date (SCALAR)",
+    "schema filter-input: $imgFilter.AND: [$imgFilter!] (INPUT_OBJECT)",
+    "schema result-field: $imgResult.units: uint64! (SCALAR)",
+    "schema result-field: $imgResult.dimensions: $imgDims (OBJECT)",
+    "schema result-field: $imgResult.sum: $imgSum (OBJECT)",
+    "schema nested-field: $imgResult.dimensions -> $imgDims.date: Date (SCALAR)",
+    "schema nested-field: $imgResult.sum -> $imgSum.units: uint64 (SCALAR)",
+    'schema done: introspection only (5 request(s)) -- no data query was sent, no data rows printed'
+)
 
 # ---------- 픽스처 ----------
 function New-Fixture($responses, [bool]$withCurl = $true, [string]$version = "curl 8.10.1 (Windows) libcurl/8.10.1 Schannel zlib/1.3`nRelease-Date: 2024-09-18`n") {
@@ -225,7 +298,8 @@ function Remove-Fixture {
 }
 $guardNames = @('SSLKEYLOGFILE', 'CURL_CA_BUNDLE', 'SSL_CERT_FILE', 'SSL_CERT_DIR')
 # $envSet: 이름 → 값($null = 지움). 기본: 토큰 · 계정 = 합성 값. 이 프로세스에서 물려받는 프록시 · TLS 변수는 자식에게서 지운다(결정적 실행).
-function Invoke-Harness([string]$dir, [hashtable]$envSet = @{}, [bool]$withCurl = $true, [int]$timeoutSec = 120) {
+# $scriptArgs: 하네스 사본에 넘길 인자(예: @('-Introspect')) — -File <사본> 뒤에 붙는다.
+function Invoke-Harness([string]$dir, [hashtable]$envSet = @{}, [bool]$withCurl = $true, [int]$timeoutSec = 120, [string[]]$scriptArgs = @()) {
     $h = Join-Path $dir 'repo/tests/platform/workers-usage.tests.ps1'
     if (-not (Test-Path -LiteralPath $h -PathType Leaf)) { return @{ out = "<missing harness: $harnessPath>"; err = ''; code = 127; wall = 0.0; timedOut = $false } }
     $bin = Join-Path $dir 'bin'
@@ -235,7 +309,7 @@ function Invoke-Harness([string]$dir, [hashtable]$envSet = @{}, [bool]$withCurl 
         if (-not [string]::Equals($first, (Join-Path $bin 'curl.cmd'), [StringComparison]::OrdinalIgnoreCase)) { return @{ out = "<refusing to run: the first curl on the child PATH is '$first', not the fixture shim>"; err = ''; code = 125; wall = 0.0; timedOut = $false } }
     } elseif ($null -ne $first) { return @{ out = "<refusing to run: 'curl' is reachable on the child PATH ($first)>"; err = ''; code = 125; wall = 0.0; timedOut = $false } }
     $psi = [Diagnostics.ProcessStartInfo]::new([Environment]::ProcessPath)
-    foreach ($x in @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $h)) { $psi.ArgumentList.Add([string]$x) }
+    foreach ($x in @(@('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $h) + @($scriptArgs))) { $psi.ArgumentList.Add([string]$x) }
     $psi.UseShellExecute = $false
     $psi.RedirectStandardOutput = $true
     $psi.RedirectStandardError = $true
@@ -309,6 +383,30 @@ function Assert-Run([string]$id, $r, [string]$dir) {
     $lines = @(Get-Lines $r)
     $last = if ($lines.Count -gt 0) { $lines[$lines.Count - 1] } else { '' }
     Assert "${id}-end: ran to completion (last line is the 'N passed, N failed, N skipped' summary)" ((-not $r.timedOut) -and [regex]::IsMatch($last, '\A\d+ passed, \d+ failed, \d+ skipped\z')) (Format-Result $r)
+    Assert-RunCommon $id $r $dir
+}
+# -Introspect 실행 공통: 끝까지 돌았다 · 모든 출력 줄이 'schema '로 시작(빈 줄 · PASS/FAIL · 요약 줄 없음 · stderr 비어 있음) + Assert-RunCommon +
+#   POST마다 인트로스펙션 쿼리만(query Intro<이름> { … __schema | __type( … }) — 데이터 선택(viewer { · accounts( · accountTag · 데이터셋 호출 ·
+#   limit: · filter:) 없음 · 본문에 계정 id 없음 · variables = {}
+function Assert-IntrospectRun([string]$id, $r, [string]$dir) {
+    $lines = @(Get-Lines $r)
+    $notSchema = @($lines | Where-Object { -not ([string]$_).StartsWith('schema ', [StringComparison]::Ordinal) })
+    Assert "${id}-end: ran to completion and every output line starts with 'schema ' (no data rows, no PASS/FAIL/summary lines, no blank lines, empty stderr)" ((-not $r.timedOut) -and $lines.Count -gt 0 -and $notSchema.Count -eq 0 -and $r.err.Trim().Length -eq 0) (Format-Result $r)
+    Assert-RunCommon $id $r $dir
+    $badq = @()
+    foreach ($c in @(Get-PostBodies $dir)) {
+        if (-not ([string]$c['kind']).StartsWith('Intro', [StringComparison]::Ordinal)) { $badq += "data call kind $($c['kind'])"; continue }
+        $o = $null
+        try { $o = $c['body'] | ConvertFrom-Json -Depth 30 -DateKind String } catch { $badq += "body is not JSON ($($c['kind']))"; continue }
+        $q = [string]$o.query
+        if (-not [regex]::IsMatch($q, '\Aquery Intro[A-Za-z]+ \{ ') -or -not ((Has-Text $q '__schema {') -or (Has-Text $q '__type(name: "'))) { $badq += "not an introspection query [$q]" }
+        foreach ($f in @('viewer {', 'accounts(', 'accountTag', 'workersInvocationsAdaptive', 'imagesUniqueTransformations(', 'limit:', 'filter:')) { if (Has-Text $q $f) { $badq += "query selects data ($f) [$q]" } }
+        if (Has-Text $c['body'] $account) { $badq += "account id in the request body ($($c['kind']))" }
+        if ($null -eq $o.variables -or @($o.variables.PSObject.Properties).Count -ne 0) { $badq += "variables not {} ($($c['kind']))" }
+    }
+    Assert "${id}-intro: every POST is an introspection query (__schema / __type only) -- no data selection, no account id, variables {}" ($badq.Count -eq 0) ($badq -join ' || ')
+}
+function Assert-RunCommon([string]$id, $r, [string]$dir) {
     $all = $r.out + "`n" + $r.err
     Assert "${id}-mask: neither the token nor the account id appears in the output" (-not (Has-Text $all $token) -and -not (Has-Text $all $account)) (Format-Result $r)
     $calls = @(Get-CurlCalls $dir)
@@ -347,7 +445,9 @@ function Test-ModuleHas($mod, [string]$fn) { return [bool](& $mod { param($n) $n
 $skipText = 'operator weekly run (no automatic schedule): CF_ANALYTICS_TOKEN is not set -- SKIP, not PASS (Account Analytics:Read token; T101 records the first run in report.md)'
 $badAccountText = 'CF_ACCOUNT_ID is not set or not a 32-hex Cloudflare account id (CF_ANALYTICS_TOKEN is set -- refusing to guess the account)'
 function Want-Wu1($w) { return "Workers requests per UTC day $($w.label) (7 day(s)): max 2100 on $($w.dates[3]), today so far 400 -- every day < 100000 (Workers Free daily limit; 8 row(s))" }
-function Want-Wu2($w) { return "Image Transformations month-to-date ($($w.month)..now): 12 unique transformation(s) < 5000 (Free monthly limit; 2 row(s))" }
+# wu-2 창 = 실제 날짜 필터 값(당월 1일..오늘 — 'YYYY-MM-DD')
+function Want-Wu2($w) { return "Image Transformations month-to-date ($($w.monthDate)..$($w.today)): 12 unique transformation(s) < 5000 (Free monthly limit; 2 row(s))" }
+$unknownArgText = 'unknown argument(s) -Introspct (known: -Introspect) -- nothing was sent (fail closed)'
 
 try {
     Test-Case 'W01' 'no CF_ANALYTICS_TOKEN -> wu-1/wu-2 SKIP (operator weekly run, not PASS); curl never called; exit 0' {
@@ -378,10 +478,15 @@ try {
         $okW = ($vars.Count -eq 2) -and (Test-Same ([string]$vars[0].accountTag) $account) -and ((Test-Same ([string]$vars[0].since) $w0.since) -or (Test-Same ([string]$vars[0].since) $w1.since))
         $untilW = if ($vars.Count -ge 1) { [DateTimeOffset]::Parse([string]$vars[0].until, $ci) } else { [DateTimeOffset]::MinValue }
         Assert 'W02-5: workers variables = account, since = today-6 00:00Z, until = now (seconds)' ($okW -and [Math]::Abs(($nowS - $untilW).TotalSeconds) -lt 120 -and [regex]::IsMatch([string]$vars[0].until, '\A\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ\z')) "vars=[$((@($vars | ForEach-Object { Json $_ })) -join ' | ')]"
-        $okI = ($vars.Count -eq 2) -and (Test-Same ([string]$vars[1].accountTag) $account) -and ((Test-Same ([string]$vars[1].since) $w0.month) -or (Test-Same ([string]$vars[1].since) $w1.month))
-        Assert 'W02-6: images variables = account, since = first of month 00:00Z' $okI "vars=[$((@($vars | ForEach-Object { Json $_ })) -join ' | ')]"
+        # wu-2 = 날짜 필터: since = 당월 1일 · until = 오늘(UTC) — 둘 다 'YYYY-MM-DD'(시각 없음). 실행이 자정을 넘으면 w0/w1 중 하나와 같다.
+        $okI = ($vars.Count -eq 2) -and (Test-Same ([string]$vars[1].accountTag) $account) -and
+        (((Test-Same ([string]$vars[1].since) $w0.monthDate) -and (Test-Same ([string]$vars[1].until) $w0.today)) -or ((Test-Same ([string]$vars[1].since) $w1.monthDate) -and (Test-Same ([string]$vars[1].until) $w1.today))) -and
+        [regex]::IsMatch([string]$vars[1].since, '\A\d{4}-\d\d-01\z') -and [regex]::IsMatch([string]$vars[1].until, '\A\d{4}-\d\d-\d\d\z')
+        Assert 'W02-6: images variables = account, since = first of the UTC month (YYYY-MM-01), until = UTC today (YYYY-MM-DD) -- dates, not date-times' $okI "vars=[$((@($vars | ForEach-Object { Json $_ })) -join ' | ')]"
         $q = @($bodies | ForEach-Object { ($_['body'] | ConvertFrom-Json -Depth 20).query })
-        Assert 'W02-7: queries ask the documented datasets and fields' ($q.Count -eq 2 -and (Has-Text $q[0] 'workersInvocationsAdaptive(limit: 10000, filter: {datetime_geq: $since, datetime_leq: $until})') -and (Has-Text $q[0] 'sum { requests }') -and (Has-Text $q[0] 'dimensions { date }') -and (Has-Text $q[0] 'accounts(filter: {accountTag: $accountTag})') -and (Has-Text $q[1] 'imagesUniqueTransformations(limit: 10000, filter: {datetime_geq: $since, datetime_leq: $until})') -and (Has-Text $q[1] '{ units }')) "q=[$($q -join ' || ')]"
+        Assert 'W02-7: queries ask the documented datasets and fields (workers by datetime; images by date_geq/date_leq with Date variables, selecting transformations)' ($q.Count -eq 2 -and (Has-Text $q[0] 'workersInvocationsAdaptive(limit: 10000, filter: {datetime_geq: $since, datetime_leq: $until})') -and (Has-Text $q[0] 'sum { requests }') -and (Has-Text $q[0] 'dimensions { date }') -and (Has-Text $q[0] 'accounts(filter: {accountTag: $accountTag})') -and (Has-Text $q[1] 'query ImagesMonth($accountTag: string, $since: Date, $until: Date)') -and (Has-Text $q[1] 'imagesUniqueTransformations(limit: 10000, filter: {date_geq: $since, date_leq: $until})') -and (Has-Text $q[1] '{ transformations }')) "q=[$($q -join ' || ')]"
+        Assert 'W02-7b: the rejected datetime form is gone from the images query (operator run 2026-12-24: unknown arg datetime_geq)' ($q.Count -eq 2 -and -not (Has-Text $q[1] 'datetime')) "q=[$($q -join ' || ')]"
+        Assert 'W02-7c: the rejected units field is gone from the images query (operator run 2026-12-24 06:32Z: unknown field "units")' ($q.Count -eq 2 -and -not (Has-Text $q[1] 'units')) "q=[$($q -join ' || ')]"
         $rep = @(Get-Lines $r | Where-Object { $_.StartsWith('report: ', [StringComparison]::Ordinal) })
         Assert 'W02-8: one report line for report.md (operator pastes it; values, no ids)' ($rep.Count -eq 1 -and [regex]::IsMatch($rep[0], '\Areport: \| \d{4}-\d\d-\d\d \d\d:\d\d UTC \| Workers max/day 2100 \(\d{4}-\d\d-\d\d\), today 400 \| Image Transformations MTD 12 \| wu-1 PASS, wu-2 PASS \|\z')) "report=[$($rep -join ' || ')]"
     }
@@ -402,7 +507,7 @@ try {
         $d = New-Fixture $resp
         $r = Invoke-Harness $d
         Assert-Run 'W04' $r $d
-        Assert-IdExact 'W04-1: wu-2 FAIL at the boundary' $r 'wu-2' 'FAIL' @("Image Transformations month-to-date ($($w.month)..now): 5000 unique transformation(s) >= 5000 (Free monthly limit; 2 row(s))")
+        Assert-IdExact 'W04-1: wu-2 FAIL at the boundary' $r 'wu-2' 'FAIL' @("Image Transformations month-to-date ($($w.monthDate)..$($w.today)): 5000 unique transformation(s) >= 5000 (Free monthly limit; 2 row(s))")
         Assert-IdExact 'W04-2: wu-1 PASS' $r 'wu-1' 'PASS' @((Want-Wu1 $w))
     }
     Test-Case 'W05' 'GraphQL errors (workers) and HTTP 403 (images) -> both FAIL with the reason' {
@@ -483,10 +588,109 @@ try {
         $r = Invoke-Harness $d
         Assert-Run 'W12' $r $d
         Assert-IdExact 'W12-1: wu-1 FAIL null dataset' $r 'wu-1' 'FAIL' @('data.viewer.accounts[0].workersInvocationsAdaptive is null (only an empty list means 0 rows; null is not evidence)')
-        Assert-IdExact 'W12-2: wu-2 PASS 0 (empty list)' $r 'wu-2' 'PASS' @("Image Transformations month-to-date ($($w.month)..now): 0 unique transformation(s) < 5000 (Free monthly limit; 0 row(s))")
+        Assert-IdExact 'W12-2: wu-2 PASS 0 (empty list)' $r 'wu-2' 'PASS' @("Image Transformations month-to-date ($($w.monthDate)..$($w.today)): 0 unique transformation(s) < 5000 (Free monthly limit; 0 row(s))")
         Assert 'W12-3: exit 1' ($r.code -eq 1) (Format-Result $r)
         $rep = @(Get-Lines $r | Where-Object { $_.StartsWith('report: ', [StringComparison]::Ordinal) })
         Assert 'W12-4: report line shows ? for Workers and 0 for images' ($rep.Count -eq 1 -and (Has-Text $rep[0] '| Workers max/day ?, today ? | Image Transformations MTD 0 | wu-1 FAIL, wu-2 PASS |')) "report=[$($rep -join ' || ')]"
+    }
+    Test-Case 'W13' '-Introspect -> only "schema " lines (field args, filter input fields, result fields, one nested level); 5 introspection POSTs, no data query; exit 0; works without CF_ACCOUNT_ID' {
+        $w = Get-Window ([DateTime]::UtcNow)
+        $d = New-Fixture (New-IntroResponses $w)
+        $r = Invoke-Harness $d @{} $true 120 @('-Introspect')
+        Assert-IntrospectRun 'W13' $r $d
+        Assert 'W13-1: exit 0' ($r.code -eq 0) (Format-Result $r)
+        $lines = @(Get-Lines $r)
+        $diff = @(for ($i = 0; $i -lt [Math]::Max($lines.Count, $introLines.Count); $i++) { if ($i -ge $lines.Count -or $i -ge $introLines.Count -or -not (Test-Same $lines[$i] $introLines[$i])) { "#$i got [$(if ($i -lt $lines.Count) { $lines[$i] })] want [$(if ($i -lt $introLines.Count) { $introLines[$i] })]" } })
+        Assert 'W13-2: output = exactly the expected schema lines in order' ($diff.Count -eq 0) ($diff -join ' || ')
+        $calls = @(Get-CurlCalls $d)
+        $kinds = (@($calls | ForEach-Object { $_['kind'] })) -join ','
+        Assert 'W13-3: curl calls = version + IntroQueryType, IntroViewer, IntroAccount, IntroDataset, IntroNested (no workers/images data call)' (Test-Same $kinds 'version,IntroQueryType,IntroViewer,IntroAccount,IntroDataset,IntroNested') "kinds=[$kinds]"
+        $qs = @{}
+        foreach ($c in @(Get-PostBodies $d)) { try { $qs[[string]$c['kind']] = [string](($c['body'] | ConvertFrom-Json -Depth 30).query) } catch { } }
+        $want = @(
+            @('IntroViewer', '__type(name: "viewer")'), @('IntroAccount', '__type(name: "account")'), @('IntroAccount', 'args { name type { kind name ofType'),
+            @('IntroDataset', "filterType: __type(name: `"$imgFilter`") { name kind inputFields {"), @('IntroDataset', "resultType: __type(name: `"$imgResult`") { name kind fields {"),
+            @('IntroNested', "n0: __type(name: `"$imgDims`")"), @('IntroNested', "n1: __type(name: `"$imgSum`")"), @('IntroQueryType', '__schema { queryType { name fields {'))
+        $miss = @($want | Where-Object { -not (Has-Text $qs[$_[0]] $_[1]) } | ForEach-Object { "$($_[0]) lacks [$($_[1])]" })
+        Assert 'W13-4: each step asks for the type found by the previous step (inline GraphQL names)' ($miss.Count -eq 0) ($miss -join ' || ')
+        $d2 = New-Fixture (New-IntroResponses $w)
+        $r2 = Invoke-Harness $d2 @{ CF_ACCOUNT_ID = $null } $true 120 @('-Introspect')
+        $l2 = @(Get-Lines $r2)
+        Assert 'W13-5: CF_ACCOUNT_ID unset -> introspection still runs (the account id is not needed), exit 0' ($r2.code -eq 0 -and $l2.Count -gt 0 -and (Test-Same $l2[$l2.Count - 1] $introLines[$introLines.Count - 1])) (Format-Result $r2)
+    }
+    Test-Case 'W14' '-Introspect without CF_ANALYTICS_TOKEN -> one "schema error:" line, curl never called, exit 1' {
+        $w = Get-Window ([DateTime]::UtcNow)
+        $d = New-Fixture (New-IntroResponses $w)
+        $r = Invoke-Harness $d @{ CF_ANALYTICS_TOKEN = $null } $true 120 @('-Introspect')
+        Assert-IntrospectRun 'W14' $r $d
+        Assert 'W14-1: exit 1, output = the one error line' ($r.code -eq 1 -and (Test-Same ((@(Get-Lines $r)) -join ' || ') 'schema error: CF_ANALYTICS_TOKEN is not set (-Introspect needs the Account Analytics:Read token in this shell)')) (Format-Result $r)
+        Assert 'W14-2: curl never called' (@(Get-CurlCalls $d).Count -eq 0) 'curl was called'
+    }
+    Test-Case 'W15' '-Introspect: GraphQL error at the account step (account id masked) and a missing dataset field -> "schema error:" after the lines so far, no further POST, exit 1' {
+        $w = Get-Window ([DateTime]::UtcNow)
+        $resp = New-IntroResponses $w
+        $resp['IntroAccount'] = IntroOk ([ordered]@{ data = $null; errors = @([ordered]@{ message = "introspection is not allowed for account $account" }) })
+        $d = New-Fixture $resp
+        $r = Invoke-Harness $d @{} $true 120 @('-Introspect')
+        Assert-IntrospectRun 'W15' $r $d
+        Assert 'W15-1: exit 1, lines = path + error (account id masked)' ($r.code -eq 1 -and (Test-Same ((@(Get-Lines $r)) -join ' || ') 'schema path: Query.viewer -> viewer.accounts -> account || schema error: IntroAccount: GraphQL error: introspection is not allowed for account <account>')) (Format-Result $r)
+        Assert 'W15-2: no POST after the failing step' (Test-Same ((@(Get-CurlCalls $d | ForEach-Object { $_['kind'] })) -join ',') 'version,IntroQueryType,IntroViewer,IntroAccount') "kinds=[$((@(Get-CurlCalls $d | ForEach-Object { $_['kind'] })) -join ',')]"
+        $resp2 = New-IntroResponses $w
+        $resp2['IntroAccount'] = IntroOk ([ordered]@{ data = [ordered]@{ __type = [ordered]@{ name = 'account'; kind = 'OBJECT'; fields = @(
+                            [ordered]@{ name = 'imagesRequestsAdaptiveGroups'; args = @(); type = (TyW 'LIST' (TyN 'OBJECT' 'AccountImagesRequestsAdaptiveGroups')) },
+                            [ordered]@{ name = 'workersInvocationsAdaptive'; args = @(); type = (TyW 'LIST' (TyN 'OBJECT' 'AccountWorkersInvocationsAdaptive')) }) } } })
+        $d2 = New-Fixture $resp2
+        $r2 = Invoke-Harness $d2 @{} $true 120 @('-Introspect')
+        Assert-IntrospectRun 'W15b' $r2 $d2
+        Assert 'W15-3: missing field -> image-fields line names what exists, then the error; exit 1' ($r2.code -eq 1 -and (Test-Same ((@(Get-Lines $r2)) -join ' || ') 'schema path: Query.viewer -> viewer.accounts -> account || schema image-fields: account has imagesRequestsAdaptiveGroups || schema error: IntroAccount: account has no field imagesUniqueTransformations')) (Format-Result $r2)
+    }
+    Test-Case 'W16' 'images GraphQL error naming an unknown filter arg (the live failure shape) -> wu-2 FAIL with the error text (fail closed); wu-1 PASS; exit 1' {
+        $w = Get-Window ([DateTime]::UtcNow)
+        $resp = New-Responses $w
+        $resp.images.body = '{"data":null,"errors":[{"message":"error parsing args for \"imagesUniqueTransformations\": filter: unknown arg date_geq"}]}'
+        $d = New-Fixture $resp
+        $r = Invoke-Harness $d
+        Assert-Run 'W16' $r $d
+        Assert-IdExact 'W16-1: wu-2 FAIL with the GraphQL error text' $r 'wu-2' 'FAIL' @('GraphQL error: error parsing args for "imagesUniqueTransformations": filter: unknown arg date_geq')
+        Assert-IdExact 'W16-2: wu-1 PASS' $r 'wu-1' 'PASS' @((Want-Wu1 $w))
+        Assert 'W16-3: exit 1' ($r.code -eq 1) (Format-Result $r)
+    }
+    Test-Case 'W17' '-Introspect: an introspection GraphQL error that echoes the token -> printed as <token> in the one "schema error:" line; no further POST; exit 1 (review nit)' {
+        $w = Get-Window ([DateTime]::UtcNow)
+        $resp = New-IntroResponses $w
+        $resp['IntroQueryType'] = IntroOk ([ordered]@{ data = $null; errors = @([ordered]@{ message = "token $token may not introspect this schema" }) })
+        $d = New-Fixture $resp
+        $r = Invoke-Harness $d @{} $true 120 @('-Introspect')
+        Assert-IntrospectRun 'W17' $r $d
+        Assert 'W17-1: exit 1, output = the one error line with the token shown as <token>' ($r.code -eq 1 -and (Test-Same ((@(Get-Lines $r)) -join ' || ') 'schema error: IntroQueryType: GraphQL error: token <token> may not introspect this schema')) (Format-Result $r)
+        $kinds = (@(Get-CurlCalls $d | ForEach-Object { $_['kind'] })) -join ','
+        Assert 'W17-2: no POST after the failing first step' (Test-Same $kinds 'version,IntroQueryType') "kinds=[$kinds]"
+    }
+    Test-Case 'W18' '-Introspect with a synthetic HTTPS_PROXY -> the first line is the "schema note: not passing HTTPS_PROXY ..." line (names only), curl children never see it, the W13 schema lines follow; exit 0 (review nit)' {
+        $w = Get-Window ([DateTime]::UtcNow)
+        $d = New-Fixture (New-IntroResponses $w)
+        $r = Invoke-Harness $d @{ HTTPS_PROXY = 'http://192.0.2.10:3128' } $true 120 @('-Introspect')
+        Assert-IntrospectRun 'W18' $r $d
+        $lines = @(Get-Lines $r)
+        $rest = if ($lines.Count -gt 1) { ($lines[1..($lines.Count - 1)]) -join ' || ' } else { '' }
+        Assert 'W18-1: exit 0; line 1 = the note naming HTTPS_PROXY only; then exactly the W13 schema lines' ($r.code -eq 0 -and $lines.Count -eq ($introLines.Count + 1) -and (Test-Same $lines[0] 'schema note: not passing HTTPS_PROXY to curl (proxy / TLS trust / key-log variables would reroute or expose the token)') -and (Test-Same $rest ($introLines -join ' || '))) (Format-Result $r)
+        $calls = @(Get-CurlCalls $d)
+        $saw = @($calls | Where-Object { -not [string]::IsNullOrEmpty($_['env']) } | ForEach-Object { "$($_['kind'])=$($_['env'])" })
+        Assert 'W18-2: six curl children (version + 5 introspection POSTs) and none saw HTTPS_PROXY' ($calls.Count -eq 6 -and $saw.Count -eq 0) "calls=$($calls.Count) saw=[$($saw -join ', ')]"
+        Assert 'W18-3: the proxy address is not echoed' (-not (Has-Text ($r.out + "`n" + $r.err) '192.0.2.10')) (Format-Result $r)
+    }
+    Test-Case 'W19' 'a mistyped switch (-Introspct) -> one error line naming only the argument, curl never called, exit 1; with -Introspect the line starts "schema error:" and a value argument is only counted (review nit)' {
+        $w = Get-Window ([DateTime]::UtcNow)
+        $d = New-Fixture (New-Responses $w)
+        $r = Invoke-Harness $d @{} $true 120 @('-Introspct')
+        Assert-RunCommon 'W19' $r $d
+        Assert 'W19-1: exit 1, output = the one error line, empty stderr' ($r.code -eq 1 -and (Test-Same ((@(Get-Lines $r)) -join ' || ') "error: $unknownArgText") -and $r.err.Trim().Length -eq 0) (Format-Result $r)
+        Assert 'W19-2: curl never called (not even --version)' (@(Get-CurlCalls $d).Count -eq 0) "calls=$(@(Get-CurlCalls $d).Count)"
+        # 값 인자로 합성 토큰을 넘긴다 — 오류 줄에 값이 나오지 않는다(개수만)
+        $d2 = New-Fixture (New-IntroResponses $w)
+        $r2 = Invoke-Harness $d2 @{} $true 120 @('-Introspect', '-Tokn', $token)
+        Assert-RunCommon 'W19b' $r2 $d2
+        Assert 'W19-3: -Introspect + an unknown name + a value -> one "schema error:" line naming -Tokn, the value only counted; exit 1; curl never called' ($r2.code -eq 1 -and (Test-Same ((@(Get-Lines $r2)) -join ' || ') 'schema error: unknown argument(s) -Tokn + 1 value(s) not shown (known: -Introspect) -- nothing was sent (fail closed)') -and @(Get-CurlCalls $d2).Count -eq 0) (Format-Result $r2)
     }
 
     # ================= 함수 케이스 =================
@@ -499,6 +703,13 @@ try {
         $m = Mod 'Get-UsageWindows'
         $x = & $m { Get-UsageWindows ([DateTime]::new(2027, 1, 3, 5, 6, 7, [DateTimeKind]::Utc)) 7 }
         Assert 'WF1-1: dates 2026-12-28..2027-01-03, since, until, month' ((Test-Same ($x.dates -join ',') '2026-12-28,2026-12-29,2026-12-30,2026-12-31,2027-01-01,2027-01-02,2027-01-03') -and (Test-Same $x.since '2026-12-28T00:00:00Z') -and (Test-Same $x.until '2027-01-03T05:06:07Z') -and (Test-Same $x.month '2027-01-01T00:00:00Z') -and (Test-Same $x.label '2026-12-28..2027-01-03')) "dates=$($x.dates -join ',') since=$($x.since) until=$($x.until) month=$($x.month) label=$($x.label)"
+        # wu-2 날짜 필터 값: monthDate(당월 1일) · today(오늘) — 'YYYY-MM-DD'. 운영자 실행 시각 2026-12-24 06:01Z · 월말 23:59:59Z · 월초 00:00Z(geq = leq)
+        $bad = @()
+        foreach ($c in @(@(2027, 1, 3, 5, 6, 7, '2027-01-01', '2027-01-03'), @(2026, 12, 24, 6, 1, 0, '2026-12-01', '2026-12-24'), @(2026, 12, 31, 23, 59, 59, '2026-12-01', '2026-12-31'), @(2027, 3, 1, 0, 0, 0, '2027-03-01', '2027-03-01'))) {
+            $y = & $m { param($t) Get-UsageWindows $t 7 } ([DateTime]::new($c[0], $c[1], $c[2], $c[3], $c[4], $c[5], [DateTimeKind]::Utc))
+            if (-not (Test-Same ([string]$y.monthDate) $c[6]) -or -not (Test-Same ([string]$y.today) $c[7])) { $bad += "$($c[0])-$($c[1])-$($c[2])T$($c[3]):$($c[4]):$($c[5])Z -> monthDate=[$($y.monthDate)] today=[$($y.today)] want [$($c[6])] [$($c[7])]" }
+        }
+        Assert 'WF1-2: monthDate = first of the UTC month, today = UTC date (YYYY-MM-DD) for mid-month, month-end 23:59:59Z and month-start 00:00Z clocks' ($bad.Count -eq 0) ($bad -join ' || ')
     }
     Test-Case 'WF2' 'Test-WorkersDaily: rows summed per date, boundary 99999 PASS / 100000 FAIL, tie -> earliest date, no rows -> PASS 0, unreadable row -> FAIL' {
         $m = Mod 'Test-WorkersDaily'
@@ -518,18 +729,29 @@ try {
         $g = & $m { param($r, $w) Test-WorkersDaily $r $w } (Rows (WRows @(, @('8 Dec', 1)))) $win
         Assert 'WF2-6: bad date -> FAIL' ((Test-Same $g.status 'FAIL') -and (Has-Text $g.detail "unreadable Workers row: date '8 Dec'")) "$($g.status) :: $($g.detail)"
     }
-    Test-Case 'WF3' 'Test-ImagesMonthly: 4999 PASS / 5000 FAIL, rows summed, no rows -> 0 PASS, non-numeric -> FAIL' {
+    Test-Case 'WF3' 'Test-ImagesMonthly: transformations summed, 4999 PASS / 5000 FAIL, no rows -> 0 PASS, window = the real dates, not a non-negative integer -> FAIL' {
         $m = Mod 'Test-ImagesMonthly'
-        $win = @{ month = 'M' }
-        function U([object[]]$u) { return @(foreach ($x in $u) { [ordered]@{ units = $x } }) }
+        $win = @{ monthDate = '2026-12-01'; today = '2026-12-24' }
+        function U([object[]]$u) { return @(foreach ($x in $u) { [ordered]@{ transformations = $x } }) }
         $a = & $m { param($r, $w) Test-ImagesMonthly $r $w } (Rows (U @(4999))) $win
         $b = & $m { param($r, $w) Test-ImagesMonthly $r $w } (Rows (U @(2500, 2500))) $win
         $c = & $m { param($r, $w) Test-ImagesMonthly $r $w } @() $win
         $e = & $m { param($r, $w) Test-ImagesMonthly $r $w } (Rows (U @('x'))) $win
-        Assert 'WF3-1: 4999 PASS' ((Test-Same $a.status 'PASS') -and (Test-Same $a.detail 'Image Transformations month-to-date (M..now): 4999 unique transformation(s) < 5000 (Free monthly limit; 1 row(s))')) "$($a.status) :: $($a.detail)"
-        Assert 'WF3-2: 2500 + 2500 FAIL' ((Test-Same $b.status 'FAIL') -and (Test-Same $b.detail 'Image Transformations month-to-date (M..now): 5000 unique transformation(s) >= 5000 (Free monthly limit; 2 row(s))')) "$($b.status) :: $($b.detail)"
-        Assert 'WF3-3: no rows -> 0 PASS' ((Test-Same $c.status 'PASS') -and (Test-Same $c.detail 'Image Transformations month-to-date (M..now): 0 unique transformation(s) < 5000 (Free monthly limit; 0 row(s))') -and $c.units -eq 0) "$($c.status) :: $($c.detail)"
-        Assert 'WF3-4: non-numeric -> FAIL' ((Test-Same $e.status 'FAIL') -and (Test-Same $e.detail "unreadable Image Transformations row: units 'x'")) "$($e.status) :: $($e.detail)"
+        Assert 'WF3-1: 4999 PASS' ((Test-Same $a.status 'PASS') -and (Test-Same $a.detail 'Image Transformations month-to-date (2026-12-01..2026-12-24): 4999 unique transformation(s) < 5000 (Free monthly limit; 1 row(s))') -and $a.transformations -eq 4999) "$($a.status) :: $($a.detail)"
+        Assert 'WF3-2: 2500 + 2500 FAIL' ((Test-Same $b.status 'FAIL') -and (Test-Same $b.detail 'Image Transformations month-to-date (2026-12-01..2026-12-24): 5000 unique transformation(s) >= 5000 (Free monthly limit; 2 row(s))')) "$($b.status) :: $($b.detail)"
+        Assert 'WF3-3: no rows -> 0 PASS' ((Test-Same $c.status 'PASS') -and (Test-Same $c.detail 'Image Transformations month-to-date (2026-12-01..2026-12-24): 0 unique transformation(s) < 5000 (Free monthly limit; 0 row(s))') -and $c.transformations -eq 0) "$($c.status) :: $($c.detail)"
+        Assert 'WF3-4: non-numeric -> FAIL' ((Test-Same $e.status 'FAIL') -and (Test-Same $e.detail "unreadable Image Transformations row: transformations 'x' (not a non-negative integer)") -and $null -eq $e.transformations) "$($e.status) :: $($e.detail)"
+        # 응답 원문(JSON) 그대로 — 형식(수 · 문자열 · bool · null · 객체 · 속성 없음)을 정확히 고정한다
+        function JRows([string]$json) { return @($json | ConvertFrom-Json -Depth 20 -DateKind String) }
+        $bad = @()
+        foreach ($c2 in @('{"transformations":1.5}', '{"transformations":-1}', '{"transformations":"-1"}', '{"transformations":"1.5"}', '{"transformations":"1e3"}', '{"transformations":" 12"}', '{"transformations":""}',
+                '{"transformations":true}', '{"transformations":null}', '{"units":7}', '{"transformations":{"a":1}}', '{"transformations":[3]}')) {
+            $x = & $m { param($r, $w) Test-ImagesMonthly $r $w } (JRows "[{`"transformations`":1},$c2]") $win
+            if (-not (Test-Same $x.status 'FAIL') -or -not ([string]$x.detail).StartsWith("unreadable Image Transformations row: transformations '", [StringComparison]::Ordinal) -or -not ([string]$x.detail).EndsWith("' (not a non-negative integer)", [StringComparison]::Ordinal) -or $null -ne $x.transformations) { $bad += "$c2 -> $($x.status) :: $($x.detail)" }
+        }
+        Assert 'WF3-5: a row whose transformations is not a non-negative integer (fraction, negative, exponent/space/empty string, bool, null, missing, object, list) -> FAIL even after a good row (fail closed)' ($bad.Count -eq 0) ($bad -join ' || ')
+        $f = & $m { param($r, $w) Test-ImagesMonthly $r $w } (JRows '[{"transformations":"12"},{"transformations":3},{"transformations":2.0}]') $win
+        Assert 'WF3-6: a digits-only string (uint64 serialized as a string) and an integral JSON number count -> 17 PASS' ((Test-Same $f.status 'PASS') -and (Test-Same $f.detail 'Image Transformations month-to-date (2026-12-01..2026-12-24): 17 unique transformation(s) < 5000 (Free monthly limit; 3 row(s))')) "$($f.status) :: $($f.detail)"
     }
     Test-Case 'WF4' 'Read-GraphQLResponse: curl exit, HTTP 500, non-JSON, errors[], accounts 2, dataset missing, dataset null (FAIL — review F6), empty list (ok, 0 rows), ok' {
         $m = Mod 'Read-GraphQLResponse'
@@ -570,6 +792,86 @@ try {
         $g = Mod 'Get-WithheldEnvNames'
         $x = @(& $g { param($n) Get-WithheldEnvNames $n } @('PATH', 'HTTPS_PROXY', 'https_proxy', 'No_Proxy', 'PROXY', 'MY_PROXY_HOST', 'SSLKEYLOGFILE', 'ssl_cert_file', 'CURL_CA_BUNDLE', 'SSL_CERT_DIR', 'CURL_HOME'))
         Assert 'WF5-3: names ending _PROXY (any case) + the four TLS/key-log names, ordinal sort' (Test-Same ($x -join ',') 'CURL_CA_BUNDLE,HTTPS_PROXY,No_Proxy,SSLKEYLOGFILE,SSL_CERT_DIR,https_proxy,ssl_cert_file') "got [$($x -join ',')]"
+    }
+    Test-Case 'WF6' 'Get-ImagesRequest at a fixed clock (2026-12-24 06:01Z): date_geq/date_leq filter, Date variables (the introspected filter type), selects transformations, since 2026-12-01, until 2026-12-24; no datetime form, no units' {
+        $m = Mod 'Get-ImagesRequest'
+        $x = & $m { param($a) Get-ImagesRequest (Get-UsageWindows ([DateTime]::new(2026, 12, 24, 6, 1, 0, [DateTimeKind]::Utc)) 7) $a } $account
+        $wantQ = 'query ImagesMonth($accountTag: string, $since: Date, $until: Date) { viewer { accounts(filter: {accountTag: $accountTag}) { imagesUniqueTransformations(limit: 10000, filter: {date_geq: $since, date_leq: $until}) { transformations } } } }'
+        Assert 'WF6-1: query text exact (date_geq / date_leq; variable types Date as introspected 2026-12-24; result field transformations)' (Test-Same ([string]$x.query) $wantQ) "got [$($x.query)]"
+        Assert 'WF6-2: no datetime form and no units field in the images query' (-not (Has-Text ([string]$x.query) 'datetime') -and -not (Has-Text ([string]$x.query) 'units')) "got [$($x.query)]"
+        $vj = ConvertTo-Json -InputObject $x.variables -Compress
+        Assert 'WF6-3: variables (ordered) = accountTag, since 2026-12-01, until 2026-12-24' (Test-Same $vj "{`"accountTag`":`"$account`",`"since`":`"2026-12-01`",`"until`":`"2026-12-24`"}") "got [$vj]"
+        $y = & $m { param($a) Get-ImagesRequest (Get-UsageWindows ([DateTime]::new(2027, 3, 1, 0, 0, 0, [DateTimeKind]::Utc)) 7) $a } $account
+        Assert 'WF6-4: first day of the month -> since = until = 2027-03-01' ((Test-Same ([string]$y.variables.since) '2027-03-01') -and (Test-Same ([string]$y.variables.until) '2027-03-01')) "got since=[$($y.variables.since)] until=[$($y.variables.until)]"
+    }
+    Test-Case 'WF7' 'Format-TypeRef / Get-NamedType / Test-GraphQLName' {
+        $m = Mod 'Format-TypeRef'
+        $tA = Rows (TyW 'NON_NULL' (TyW 'LIST' (TyW 'NON_NULL' (TyN 'OBJECT' 'Foo'))))
+        $tB = Rows (TyN 'SCALAR' 'Date')
+        $tC = Rows (TyW 'LIST' (TyN 'ENUM' 'E'))
+        $tD = Rows (TyW 'NON_NULL' $null)
+        $bad = @()
+        foreach ($c in @(@($tA, '[Foo!]!', 'Foo', 'OBJECT'), @($tB, 'Date', 'Date', 'SCALAR'), @($tC, '[E]', 'E', 'ENUM'), @($tD, '?!', '', ''))) {
+            $f = & $m { param($t) Format-TypeRef $t } $c[0][0]
+            $n = & $m { param($t) Get-NamedType $t } $c[0][0]
+            if (-not (Test-Same $f $c[1]) -or -not (Test-Same ([string]$n.name) $c[2]) -or -not (Test-Same ([string]$n.kind) $c[3])) { $bad += "want [$($c[1])] [$($c[2])] [$($c[3])] got [$f] [$($n.name)] [$($n.kind)]" }
+        }
+        $nul = & $m { Format-TypeRef $null }
+        Assert 'WF7-1: GraphQL notation and innermost named type; null -> ?' ($bad.Count -eq 0 -and (Test-Same $nul '?')) "$($bad -join ' || ') null=[$nul]"
+        $bad = @()
+        foreach ($c in @(@('account', $true), @('Foo_Bar1', $true), @('_x', $true), @('a"b', $false), @('', $false), @('1abc', $false), @('a b', $false), @('a){x}', $false), @("a`n", $false))) {
+            if ((& $m { param($v) Test-GraphQLName $v } $c[0]) -ne $c[1]) { $bad += "[$($c[0])]" }
+        }
+        Assert 'WF7-2: Test-GraphQLName = /\A[_A-Za-z][_0-9A-Za-z]*\z/ (names are inlined into the next query only when they pass)' ($bad.Count -eq 0) ($bad -join ', ')
+    }
+    Test-Case 'WF8' 'Invoke-ImagesIntrospection with a fake poster: a non-GraphQL type name stops before the next query; no filter argument -> note line and a result-only dataset query' {
+        $m = Mod 'Invoke-ImagesIntrospection'
+        $w = Get-Window ([DateTime]::UtcNow)
+        function New-Poster([hashtable]$resp, $sent) {
+            return {
+                param($q)
+                $sent.Add([string]$q)
+                $op = [regex]::Match([string]$q, '\Aquery (Intro[A-Za-z]+) ').Groups[1].Value
+                if (-not $resp.ContainsKey($op)) { return @{ ok = $false; obj = $null; error = "no fixture for [$op]" } }
+                return @{ ok = $true; obj = ([string]$resp[$op].body | ConvertFrom-Json -Depth 30 -DateKind String); error = '' }
+            }.GetNewClosure()
+        }
+        $resp = New-IntroResponses $w
+        $resp['IntroQueryType'] = IntroOk ([ordered]@{ data = [ordered]@{ __schema = [ordered]@{ queryType = [ordered]@{ name = 'Query'; fields = @([ordered]@{ name = 'viewer'; type = (TyN 'OBJECT' 'viewer") { x }') }) } } } })
+        $sent = [Collections.Generic.List[string]]::new()
+        $a = & $m { param($p) Invoke-ImagesIntrospection $p } (New-Poster $resp $sent)
+        Assert 'WF8-1: injected type name -> not ok, error names the step and refuses, only 1 request sent' ((-not $a.ok) -and ([string]$a.error).StartsWith('IntroQueryType: unexpected type name', [StringComparison]::Ordinal) -and (Has-Text ([string]$a.error) 'refusing') -and $sent.Count -eq 1 -and $a.requests -eq 1) "ok=$($a.ok) err=[$($a.error)] sent=$($sent.Count) requests=$($a.requests)"
+        $resp2 = New-IntroResponses $w
+        $resp2['IntroAccount'] = IntroOk ([ordered]@{ data = [ordered]@{ __type = [ordered]@{ name = 'account'; kind = 'OBJECT'; fields = @(
+                            [ordered]@{ name = 'imagesUniqueTransformations'; args = @([ordered]@{ name = 'limit'; type = (TyN 'SCALAR' 'uint64') }); type = (TyW 'LIST' (TyN 'OBJECT' $imgResult)) }) } } })
+        $resp2['IntroDataset'] = IntroOk ([ordered]@{ data = [ordered]@{ resultType = [ordered]@{ name = $imgResult; kind = 'OBJECT'; fields = @([ordered]@{ name = 'units'; type = (TyN 'SCALAR' 'uint64') }) } } })
+        $sent2 = [Collections.Generic.List[string]]::new()
+        $b = & $m { param($p) Invoke-ImagesIntrospection $p } (New-Poster $resp2 $sent2)
+        $wantB = @('path: Query.viewer -> viewer.accounts -> account', 'image-fields: account has imagesUniqueTransformations', "field: account.imagesUniqueTransformations: [$imgResult] (OBJECT)", 'arg: imagesUniqueTransformations(limit: uint64) (SCALAR)', 'filter-input: (imagesUniqueTransformations has no filter argument)', "result-field: $imgResult.units: uint64 (SCALAR)")
+        $dsQ = @($sent2 | Where-Object { $_.StartsWith('query IntroDataset ', [StringComparison]::Ordinal) })
+        Assert 'WF8-2: no filter argument -> ok, note line, 4 requests (no nested query), dataset query asks only resultType' ($b.ok -and (Test-Same (@($b.lines) -join ' || ') ($wantB -join ' || ')) -and $b.requests -eq 4 -and $sent2.Count -eq 4 -and $dsQ.Count -eq 1 -and -not (Has-Text $dsQ[0] 'filterType') -and (Has-Text $dsQ[0] "resultType: __type(name: `"$imgResult`")")) "ok=$($b.ok) err=[$($b.error)] requests=$($b.requests) lines=[$(@($b.lines) -join ' || ')] ds=[$($dsQ -join ' || ')]"
+    }
+    Test-Case 'WF9' 'Get-ArgumentProblem: no extra argument -> $null; names (-x / --x: a letter, then letters/digits/_, at most 24) shown in order; anything else (values, -a=b, over-long — a dash-prefixed 32-hex account id included) only counted, never shown' {
+        $m = Mod 'Get-ArgumentProblem'
+        $none = & $m { Get-ArgumentProblem @() }
+        Assert 'WF9-1: no extra argument -> $null' ($null -eq $none) "got [$none]"
+        $tail = '(known: -Introspect) -- nothing was sent (fail closed)'
+        $long = '-' + ('a' * 25)
+        # 리뷰 low(2026-12-24): a–f로 시작하는 32자 16진 계정 id에 '-'를 붙이면 이름 꼴(이전 상한 32)로 보여 가려지지 않은 채 찍혔다 — 상한 24로 줄여 개수만 센다.
+        $acctLike = '-' + 'abcdef0123456789abcdef0123456789'
+        $bad = @()
+        foreach ($c in @(
+                @(@('-Introspct'), $unknownArgText),
+                @(@('-Foo', 'bar', '--x'), "unknown argument(s) -Foo --x + 1 value(s) not shown $tail"),
+                @(@($token), "unknown argument(s) 1 value(s) not shown $tail"),
+                @(@('-a=b', '-Token:abc', $long, ''), "unknown argument(s) 4 value(s) not shown $tail"),
+                @(@($acctLike), "unknown argument(s) 1 value(s) not shown $tail"),
+                @(@(('--' + $acctLike.Substring(1))), "unknown argument(s) 1 value(s) not shown $tail"),
+                @(@(('-' + ('a' * 24))), "unknown argument(s) -$('a' * 24) $tail"))) {
+            $x = & $m { param($e) Get-ArgumentProblem $e } $c[0]
+            if (-not (Test-Same ([string]$x) $c[1])) { $bad += "[$(@($c[0]) -join ' ')] got [$x] want [$($c[1])]" }
+        }
+        Assert 'WF9-2: message table (names shown, values counted)' ($bad.Count -eq 0) ($bad -join ' || ')
     }
 
     foreach ($o in $script:only) {

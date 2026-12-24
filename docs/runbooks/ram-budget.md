@@ -20,11 +20,13 @@
 
 ### 측정
 
-1. 하네스(T097): `pwsh -NoProfile -File tests/platform/ram-budget.tests.ps1` — `kubectl top nodes` 10분 간격 3회 · GiB 환산 · 상위 pod 5개 · 노드별 requests 합계 · 배치 단언 → `specs/003-platform-foundation/ram-report.md` 표. 하네스가 아직 없으면 2–4로 손으로 잰다.
+1. 하네스(T097): `pwsh -NoProfile -File tests/platform/ram-budget.tests.ps1 -Measure` — `kubectl top nodes` 10분 간격 3회(약 20분) · GiB 환산 · 상위 pod 5개 · 노드별 requests 합계 · 배치 단언 → `specs/003-platform-foundation/ram-report.md` 표를 통째로 다시 쓴다. (T101 보정 2026-12-24) `-Measure` 없이 돌리면 표본 1회 판정만 하고 보고를 쓰지 않는다(러너 모드). 비용 · 예산 단언(oci-1..3)은 운영자가 `svc-verify` 세션을 로그인하고 테넌시 OCID를 `JT_OCI_TENANCY_OCID`에 넣은 셸에서만 돈다 — 없으면 SKIP이다. 하네스가 아직 없으면 2–4로 손으로 잰다.
 2. `kubectl top nodes`를 10분 간격으로 3회 기록한다(각 회의 MEMORY 열 Mi ÷ 1024 = GiB).
 3. `kubectl top pods -A --sort-by=memory | Select-Object -First 15` — 상위 pod(같은 시각).
 4. Grafana Explore에서 노드별 requests 합계(위 지표 · `node` 레이블별 합)와 노드 RAM 예산 대시보드를 같은 시각으로 맞춰 본다.
 5. 표에 노드 · 회차 · 실측 GiB · requests 합계 GiB · 예산 · 여유를 적는다. 3회 모두 예산 이하면 끝이다.
+
+- 기준선(T101 · 2026-12-24 — 플랫폼 전부 + identity-admin dev · prod · T080 Authentik G1까지): 노드 A 최대 6.99 GiB(requests 5.74) · 노드 B 최대 3.25 GiB(requests 3.95) — 여유 A 2.0 GiB · B 4.7 GiB · 완화 0. 상위 pod = Kafka combined 1.16 · Kafka entity-operator 0.46 · Argo CD application-controller 0.42(노드 B · requests 0.25보다 많이 씀) · Vault 0.40 · Authentik server 0.38 GiB. 다음 재측정 시점 = 남은 Authentik 단계(PR-D · C · B) 뒤 · SP-2 pod 추가 뒤.
 
 ### 초과 시 완화 순서
 

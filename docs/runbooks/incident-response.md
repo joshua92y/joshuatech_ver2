@@ -189,7 +189,7 @@
   - 옵션 A(임시 Cache Rule에서 `cf-cache-status: HIT` + Workers 요청 수 불변이 확인된 경우): Cache Rule을 유지한다 — 초과 시 그 규칙이 켜져 있는지 · 쿠키 조건이 맞는지부터 본다.
   - 옵션 B(효과 없음): 프리렌더 HTML 자산화(`/ko` · `/en` · `/ja`를 `.open-next/assets`로) — 자산 요청은 한도 밖이다.
   - T093 결과가 정해지기 전에는 기본 가정(Cache Rule 미생성)이다.
-- **절차**: ① Cloudflare Notifications "Workers usage"와 주간 `tests/platform/workers-usage.tests.ps1`(T097 — 운영자 주 1회) 결과로 추세를 본다 ② `Next-Router-Prefetch` 폭주(RSC prefetch 루프 — `e2e/hello.spec.ts` 가드)가 원인인지 가른다 ③ `/api/auth/*` · `/if/flow/*` 남용은 Rate Limiting rule이 막는다 ④ 초과가 반복되면 Workers Paid 검토를 사용자에게 올린다(ADR 0004 탈출구).
+- **절차**: ① 주간 `tests/platform/workers-usage.tests.ps1`(T097 — 운영자 주 1회 · 첫 실행 2026-12-24 `2 passed`) 결과로 추세를 본다 — (T101 보정 2026-12-24) Cloudflare Notifications의 요청 수 기준 "Workers usage" 알림은 Free 플랜에 없어서(운영자 확인) 이 주간 검사가 유일한 감시 수단이다. 검사가 GraphQL 오류로 FAIL하면 같은 스크립트의 `-Introspect`(스키마 이름만 · 데이터 0)로 데이터셋 · 필드 이름이 바뀌었는지 먼저 본다 ② `Next-Router-Prefetch` 폭주(RSC prefetch 루프 — `e2e/hello.spec.ts` 가드)가 원인인지 가른다 ③ `/api/auth/*` · `/if/flow/*` 남용은 Rate Limiting rule이 막는다 ④ 초과가 반복되면 Workers Paid 검토를 사용자에게 올린다(ADR 0004 탈출구).
 
 ### 월간 점검
 
